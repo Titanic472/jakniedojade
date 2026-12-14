@@ -1,0 +1,314 @@
+export const clean=s=>s.toLowerCase().replaceAll("ł","l").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,' ').trim()
+export const distance=(a,b)=>Math.sqrt(((a.lat-b.lat)*111300)**2+((a.lng-b.lng)*64700)**2)
+export function plusDay(date,n){
+ const d=new Date(Date.UTC(+date.slice(0,4),+date.slice(4,6)-1,+date.slice(6)+n))
+ return d.toISOString().slice(0,10).replaceAll('-','')
+}
+const station=s=>s.src==='rail'
+const isSKMfast=line=>/^RE?3(1)?$/.test(line)
+const walking=d=>Math.ceil(d*1.35/1.18)
+const sliceShape=(t,i,j)=>{
+ let a=t.nodes[i],b=t.nodes[j],raw=t.geo, fallback=t.nodes.slice(i,j+1).map(s=>[s.lat,s.lng])
+ if(!raw?.length)return fallback
+ if(!t.projection){
+   let last=0
+   t.projection=t.nodes.map(s=>{
+     let best=Infinity,idx=last
+     for(let q=last;q<raw.length;q+=2){
+       const d=(raw[q]-(s.lat-54)*111300)**2+(raw[q+1]-(s.lng-18)*64800)**2
+       if(d<best){best=d;idx=q}
+       if(best<22500&&d>1000000)break
+     }
+     last=idx
+     return [idx,best]
+   })
+ }
+ const [l,x]=t.projection[i],[r,y]=t.projection[j]
+ if(l>=r||x>50000||y>50000)return fallback
+ const path=[[a.lat,a.lng]]
+ for(let k=l;k<=r;k+=2)path.push([54+raw[k]/111300,18+raw[k+1]/64800])
+ return [...path,[b.lat,b.lng]]
+}
+function durationScore(r,o){
+ const minutes=r.total/60, wait=r.wait/60, motion=r.moving/60, extra=r.km-r.direct
+ if(o.mode==='fast')return -r.arr/60-r.penalty*(o.profile==='safe'?3:o.profile==='balanced'?1:0)-r.changes*.1
+ if(o.mode==='move'){
+   const mix=r.lines.size+r.ops.size*2+r.kinds.size*2
+   return motion-wait*.18-(o.end-r.arr)/600+
+    (o.profile==='collect'?mix*11:o.profile==='tour'?r.towns.size*16:o.profile==='wait'?-wait*1.2:o.profile==='unique'?r.hops*.5:0)
+ }
+ const intensity=o.level, basic=minutes*.56+wait*.52+extra*1.3+r.changes*10+r.reverse/95+r.kinds.size*6+r.hops*.38
+ const special={world:extra*4+r.reverse/60,late:r.tight*40,night:wait*2,chaos:(r.kinds.size*3+r.ops.size+r.lines.size)*14,why:basic*.2}
+ return basic+(special[o.profile]||0)-Math.max(0,minutes-(intensity===1?Math.max(40,r.direct*2+20):intensity===2?Math.max(90,r.direct*3+45):intensity===3?200:1440))*3
+}
+function zone(name,src,z) {
+ if(z)return z.replace('gmina ','')
+ if(src==='rail')return name.split(' ')[0].split('-')[0]
+ if(src==='MZK')return name.split(' ')[0]
+ if(src==='ZTM')return /^(Sopot|Żukowo|Pruszcz|Kowale|Jankowo|Straszyn|Borkowo|Banino|Bąkowo|Otomin|Przejazdowo|Lublewo|Juszkowo|Łęgowo|Pępowo|Chwaszczyno)\b/.test(name)?name.split(' ')[0]:'Gdańsk'
+ return ''
+}
+export function network(feeds) {
+ const stops=[],sets=[],stats=[]
+ for(const db of feeds){
+   const {source:src,date,first,last,rides,patterns,shapes,routes,days}=db
+   const local=db.stops.map(([name,lat,lng,key,z])=>{
+     const town=zone(name,src,z),title=name.replace(/ \d{2}$/,'')
+     const s={name,lat,lng,key,src,town,id:stops.length,group:clean(title+' '+town)}
+     stops.push(s);return s
+   })
+   const stride=src==='rail'?7:5
+   const ps=patterns.map(([route,head,shape,list])=>{
+     let [op,line,kind]=routes[route],nodes=[],a=[],d=[],f=[],seq=[],platform=[],track=[],km=[0]
+     for(let j=0;j<list.length;j+=stride){
+       const stop=local[list[j]]
+       if(j)km.push(km.at(-1)+distance(nodes.at(-1),stop))
+       nodes.push(stop);a.push(list[j+1]);d.push(list[j+2]);f.push(list[j+3]);seq.push(list[j+4])
+       platform.push(stride===7?list[j+5]:'');track.push(stride===7?list[j+6]:'')
+     }
+     return {src,route,head,nodes,a,d,f,seq,platform,track,km,op,line,kind,geo:shapes[shape],fast:op==='SKMT'&&isSKMfast(line)}
+   })
+   sets.push({src,ps,rides,days})
+   stats.push({src,date,first,last,rides:rides.length,stops:local.length,modified:db.modified||'',checked:db.checked||0,error:db.error})
+ }
+ const closest=stops.map(s=>stops.filter(t=>Math.abs(s.lat-t.lat)<.004&&distance(s,t)<=390).map(t=>[t.id,Math.round(distance(s,t))]).sort((a,b)=>a[1]-b[1]))
+ return {stops,sets,stats,closest}
+}
+function lowerBound(a,time) {
+ let l=0,h=a.length
+ while(l<h){const mid=(l+h)>>>1;if(a[mid].dt<time)l=mid+1;else h=mid}
+ return l
+}
+function bind(net,o,live,horizon){
+ const board=net.stops.map(()=>[]), active=new Set()
+ let id=0
+ for(const {src,ps,rides,days} of net.sets){
+  for(let n=-1;n<=Math.floor(horizon/86400);n++){
+   const date=plusDay(o.date,n), cal=days.map(row=>row.includes(date))
+   if(!cal.includes(true))continue
+   if(n===0)active.add(src)
+   for(const [p,c,base,trip,num] of rides){
+    if(!cal[c])continue
+    const t=ps[p],start=base+n*86400
+    if(start>horizon+1800||start+t.a.at(-1)<o.start-10800||o.off.includes(t.op)||o.off.includes(t.kind)||o.off.includes(t.fast?'express':t.op==='SKMT'?'local':'_'))continue
+    let rt=live?.[src]?.[trip+'@'+date]||live?.[src]?.[trip+'@']
+    if(src==='ZKM'&&!rt)rt=live?.[src]?.[t.route+'_'+base+'@'+date]
+    if(rt?.cancel)continue
+    if(src==='ZKM'&&rt&&!t.nodes.some(node=>rt.stops['s'+node.key]))rt=undefined
+    if(rt&&Math.abs(start-o.start)>10800&&!Object.values(rt.stops).some(u=>u.skip))rt=undefined
+    const run={t,id:id++,start,trip,num,date,rt,arr:[],dep:[],skip:[]}
+    let delay=rt?.delay||0,prev=-Infinity
+    for(let i=0;i<t.nodes.length;i++){
+     const stop=t.nodes[i],u=rt?.stops?.[t.seq[i]]||rt?.stops?.['s'+stop.key]
+     if(u?.noData)delay=0
+     if(u?.skip)run.skip[i]=true
+     const a=Math.max(prev,start+t.a[i]+(u?.a??u?.d??delay))
+     delay=u?.d??u?.a??delay
+     // A train with an early forecast can still wait for its public departure.
+     const dt=Math.max(a,start+t.d[i]+delay)
+     run.arr.push(a);run.dep.push(dt);prev=dt
+     if(i<t.nodes.length-1&&!(t.f[i]&1)&&!run.skip[i]&&dt>=o.start&&dt<=horizon)board[stop.id].push({run,i,dt})
+    }
+   }
+  }
+ }
+ for(const v of board)v.sort((a,b)=>a.dt-b.dt)
+ return {board,active:[...active]}
+}
+function movement(from,to,metres,seconds,kind='walk',path=null){
+ return {from,to,metres,seconds,kind,path:path||[[from.lat,from.lng],[to.lat,to.lng]],estimate:!path}
+}
+function access(net,point,isEnd,o){
+ const edges=new Map()
+ for(const s of net.stops){
+   let m=distance(point,s),same=s.id===point.id||s.key===point.key&&point.src===s.src
+   if(same)m=0
+   if(!same&&(o.off.includes('walk')||m>(point.src==='point'?1600:730)))continue
+   const sec=m?walking(m)+(station(s)?150:30):0
+   if(sec>o.walk*60)continue
+   const from=isEnd?s:point,to=isEnd?point:s
+   edges.set(s.id,movement(from,to,m*1.35,sec))
+ }
+ for(const e of (isEnd?o.last:o.first)||[])edges.set(e.stop,e)
+ return edges
+}
+function segments(run,i,j) {
+ const t=run.t
+ return t.nodes.slice(i,j+1).map((s,k)=>{
+   const a=k+i
+   return {...s,arr:run.arr[a],dep:run.dep[a],platform:t.platform[a],track:t.track[a],skip:!!run.skip[a],request:!!(t.f[a]&4)}
+ })
+}
+function output(r,o){
+ let legs=[]
+ for(let a=r.tail;a?.run;a=a.prev){
+   const {i,j,run,link,dt,arr,buffer,spare}=a,{t}=run
+   const stops=segments(run,i,j)
+   legs.unshift({kind:t.kind,op:t.op,line:t.line,head:t.head,num:run.num,fast:t.fast,trip:run.trip,serviceDate:run.date,live:!!run.rt&&(!!run.rt.delay||Object.values(run.rt.stops).some(u=>u.d!=null||u.a!=null)),stops,from:stops[0],to:stops.at(-1),dt,arr,plan:run.start+t.d[i],path:sliceShape(t,i,j),buffer,spare})
+   if(link.seconds)legs.unshift({...link,dt:a.prev.arr,arr:a.prev.arr+link.seconds})
+ }
+ if(r.end.seconds)legs.push({...r.end,dt:r.tail.arr,arr:r.arr})
+ const name=o.mode==='bad'?(r.reverse>3000?'Krok w tył, dwa w bok':r.wait>2700?'Zwiedzanie wiat':r.kinds.size>2?'Wszystko, co jeździ':'Przez pół Pomorza'):o.mode==='move'?Math.round(100*r.moving/(o.end-o.start))+'% czasu w ruchu':r.tight?'Na styk':r.penalty>4?'Z przesiadką':'Z zapasem'
+ const risk=r.tight?'Ryzykownie':r.penalty>5?'Umiarkowane ryzyko':r.changes?'Z zapasem':'Bez przesiadek'
+ let metres=0
+ for(const leg of legs){
+  if(leg.metres){metres+=leg.metres;continue}
+  for(let i=1;i<leg.path.length;i++){
+   const [lat,lng]=leg.path[i],p=leg.path[i-1]
+   metres+=distance({lat,lng},{lat:p[0],lng:p[1]})
+  }
+ }
+ const score=Math.max(1,Math.min(100,Math.round(12+r.total/360+r.changes*6+r.wait/270+r.reverse/470+(r.km-r.direct)*.45)))
+ const explain=r.wait>r.moving?'Więcej stania niż jazdy. Ławka na przystanku zdąży Cię polubić.':r.reverse>3000?'Najpierw oddalisz się od celu o '+(r.reverse/1000).toFixed(1).replace('.',',')+' km. W końcu po co jechać od razu w dobrą stronę?':r.changes>=3?'Prawie każda przesiadka to okazja, by poznać nową wiatę.':r.changes?'Prosta droga? To byłoby zbyt łatwe.':'Nawet nam trudno było to zepsuć. Sprawdź inne godziny lub poluzuj filtry.'
+ return {legs,name,risk,score,explain,total:r.total,moving:r.moving,wait:r.wait,walk:r.walk,changes:r.changes,arr:r.arr,dt:legs[0]?.dt??o.start,km:metres/1000,live:legs.some(l=>l.live),penalty:r.penalty}
+}
+function hasRun(s,id){for(;s?.run;s=s.prev)if(s.run.id===id)return true;return false}
+function edge(a,b){return a.group<b.group?a.group+'|'+b.group:b.group+'|'+a.group}
+const railSpine='Lębork|Lębork Mosty|Godętowo|Bożepole Wielkie|Strzebielino Morskie|Luzino|Gościcino Wejherowskie|Wejherowo|Wejherowo-Nanice|Wejherowo Śmiechowo|Reda Pieleszewo|Reda|Rumia|Rumia Janowo|Gdynia Cisowa|Gdynia Chylonia|Gdynia Leszczynki|Gdynia Grabówek|Gdynia Stocznia-Uniwersytet Morski|Gdynia Główna|Gdynia Wzgórze Świętego Maksymiliana|Gdynia Redłowo|Gdynia Orłowo|Sopot Kamienny Potok|Sopot|Sopot Wyścigi|Gdańsk Żabianka-AWFiS|Gdańsk Oliwa|Gdańsk Przymorze-Uniwersytet|Gdańsk Zaspa|Gdańsk Wrzeszcz|Gdańsk Politechnika|Gdańsk Stocznia|Gdańsk Główny|Gdańsk Orunia|Gdańsk Lipce|Pruszcz Gdański|Cieplewo|Różyny|Skowarcz|Pszczółki|Miłobądz|Tczew'.split('|')
+function sections(t){
+ if(t.sections)return t.sections
+ return t.sections=t.nodes.slice(1).map((b,k)=>{
+  const a=t.nodes[k]
+  if(t.src==='rail'){
+   const i=railSpine.indexOf(a.name),j=railSpine.indexOf(b.name)
+   if(i>=0&&j>=0&&i!==j)return Array.from({length:Math.abs(i-j)},(_,q)=>Math.min(i,j)+q)
+  }
+  return [edge(a,b)]
+ })
+}
+function repeats(s,t,i,j){
+ const used=new Set()
+ for(;s.run;s=s.prev){
+  const n=sections(s.run.t)
+  for(let k=s.i;k<s.j;k++)for(const key of n[k])used.add(key)
+ }
+ for(let k=i;k<j;k++){
+  for(const key of sections(t)[k]){if(used.has(key))return true;used.add(key)}
+ }
+ return false
+}
+export function search(net,o,live={}){
+ const fast=o.mode==='fast',move=o.mode==='move',bad=o.mode==='bad',noRepeat=o.noRepeat||move&&o.profile==='unique'
+ const horizon=Math.min(o.start+(o.maxTime||1440)*60,move?o.end:Infinity)
+ const {board,active}=bind(net,o,live,horizon)
+ const from=o.from,to=o.to,direct=distance(from,to)/1000, finish=access(net,to,true,o)
+ const dist=net.stops.map(s=>distance(s,to)), maxWalk=o.walk*60, delayLimit=o.maxWait?o.maxWait*60:Infinity
+ const init={arr:o.start,step:0,walk:0,reverse:0,metres:0,moving:0,tight:0,penalty:0,hops:0}
+ let states=[init],found=[],first=access(net,from,false,o),best=Infinity
+ function complete(tail,end){
+   const arr=tail.arr+end.seconds,total=arr-o.start,walk=tail.walk+(end.kind==='walk'?end.seconds:0),changes=Math.max(0,tail.step-1)
+   if(arr>horizon||walk>maxWalk||total<o.minTime*60||changes<o.minChanges||!total)return
+   if(o.maxKm&&(tail.metres+end.metres)>o.maxKm*1000)return
+   let lines=new Set(),ops=new Set(),kinds=new Set(),towns=new Set(),key=[]
+   for(let p=tail;p.run;p=p.prev){
+     const t=p.run.t
+     lines.add(t.op+t.line);ops.add(t.op);kinds.add(t.kind)
+     key.push(t.op+t.line)
+     for(let i=p.i;i<=p.j;i++)towns.add(t.nodes[i].town)
+   }
+   towns.delete('')
+   const r={tail,end,total,walk,arr,changes,moving:tail.moving+end.seconds,wait:total-tail.moving-end.seconds,km:(tail.metres+end.metres)/1000,direct,lines,ops,kinds,towns,key:key.join('/')||end.kind,reverse:tail.reverse,penalty:tail.penalty,tight:tail.tight,hops:tail.hops}
+   r.score=durationScore(r,o)
+   found.push(r);best=Math.min(best,arr)
+   if(found.length>4500){found.sort((a,b)=>b.score-a.score);found=found.slice(0,1000)}
+ }
+ for(const e of o.individual||[])complete(init,e)
+ if(direct>0&&direct<=2&&!o.off.includes('walk')&&!o.individual?.some(e=>e.kind==='walk'))complete(init,movement(from,to,direct*1350,walking(direct*1000)))
+ const limit=Math.min(o.changes+1,Math.ceil((horizon-o.start)/60))
+ const directStops=new Set()
+ for(const s of net.sets)for(const p of s.ps){
+   let possible=false
+   for(let i=p.nodes.length-1;i>=0;i--){
+      const id=p.nodes[i].id
+      if(possible)directStops.add(id)
+      if(finish.has(id))possible=true
+   }
+ }
+ const earliest=net.stops.map(()=>Infinity),maxDepth=bad?[0,3,5,8,limit][o.level]:limit
+ for(let depth=0;depth<limit&&states.length;depth++){
+  if(bad&&depth>=Math.max(o.minChanges+1,maxDepth)&&found.length>=3)break
+  let next=new Map(), seen=new Map()
+  for(const s of states){
+   const links=depth?net.closest[s.pos].map(([id,m])=>{
+     const a=net.stops[s.pos],b=net.stops[id],sec=id===s.pos?0:Math.max(25,walking(m))
+     return [id,movement(a,b,m*1.35,sec)]
+   }):first
+   for(const [id,link] of links){
+    if(depth&&id!==s.pos&&o.off.includes('walk'))continue
+    const walk=s.walk+(link.kind==='walk'?link.seconds:0)
+    if(walk>maxWalk)continue
+    const queue=board[id],ready=s.arr+link.seconds,used=new Map()
+    const maxWait=Math.min(delayLimit, fast?horizon-o.start:Math.max(o.minTime*60,move?5400:[0,2700,4500,7200,14400][o.level]))
+    for(let k=lowerBound(queue,ready);k<queue.length;k++){
+     const {run,i,dt}=queue[k],t=run.t
+     if(dt-ready>maxWait||fast&&dt>best+3600)break
+     if(depth&&s.run.id===run.id)continue
+     const buffer=!depth?0:station(net.stops[id])&&station(net.stops[s.pos])?
+       (id===s.pos&&s.run.t.platform[s.j]&&s.run.t.platform[s.j]===t.platform[i]?120:id===s.pos?330:390):
+       station(net.stops[id])||station(net.stops[s.pos])?210:id===s.pos?60:75
+     const spare=dt-ready-buffer
+     if(spare<0)continue
+     if(depth&&s.run.t.op===t.op&&s.run.t.line===t.line&&s.run.t.head===t.head)continue
+     const line=t.op+t.line+t.head+t.nodes.at(-1).id
+     const prev=used.get(line)
+     if(prev!==undefined&&(fast||move||dt-prev<Math.max(1000,maxWait*.43)))continue
+     if(depth&&hasRun(s,run.id))continue
+     used.set(line,dt)
+     const take=run.id*1024+i
+     const quality=fast?s.penalty*90+walk:move?-s.moving+dt-s.arr:-s.metres/20+s.moving*.03
+     if(seen.has(take)&&seen.get(take)<=quality)continue
+     seen.set(take,quality)
+     const historical=depth&&!s.run.rt?Math.min(1200,o.means?.[s.run.t.src+s.run.trip]||0):0
+     const effective=spare-historical
+     const tight=s.tight+(depth&&effective<120?1:0)
+     const penalty=s.penalty+(depth?Math.max(0,6-effective/60)*1.8+1:0)
+     let reverse=s.reverse,started=s.moving+link.seconds
+     for(let j=i+1;j<t.nodes.length;j++){
+       const arr=run.arr[j],pos=t.nodes[j].id,d=dist[pos]
+       if(arr>horizon)break
+       reverse+=Math.max(0,d-dist[t.nodes[j-1].id])
+       if((t.f[j]&2)||run.skip[j]||arr<=dt)continue
+       const end=finish.get(pos),moving=started+arr-dt,metres=s.metres+link.metres+t.km[j]-t.km[i]
+       if(o.maxKm&&metres>o.maxKm*1000)continue
+       if(!end&&(depth+1===limit||arr+d/65>horizon||fast&&arr>best+1800))continue
+       if(noRepeat&&repeats(s,t,i,j))continue
+       const state={prev:s,run,i,j,dt,arr,pos,link,buffer,spare,step:depth+1,walk,moving,metres,reverse,tight,penalty,hops:s.hops+j-i}
+       if(end)complete(state,end)
+       if(d<15||depth+1===limit)continue
+       if(fast&&arr>earliest[pos]+1800&&!o.minTime&&!o.minChanges)continue
+       earliest[pos]=Math.min(arr,earliest[pos])
+       const left=horizon-arr,wait=arr-o.start-moving,near=directStops.has(pos)?1:0
+       const rank=fast?arr+d/14+penalty*18+walk*.35-near*220:
+         move?wait*1.7+Math.abs(left*0.52-d/9)*.3-moving*.18-near*350+(o.profile==='collect'&&s.run?.t.op!==t.op?-400:0):
+         -metres/20-reverse/19-Math.min(wait,2500)*.26+Math.max(0,arr-o.start-([0,40,90,175,1440][o.level]*60))*2+
+         d/(left<2400?6:23)-near*650-(o.profile==='late'?tight*560:0)-(o.profile==='chaos'&&s.run?.t.kind!==t.kind?550:0)
+       const key=fast?pos*2+(penalty>4?1:0):pos*4+Math.min(3,Math.floor((arr-o.start)*4/(horizon-o.start)))
+       if(!next.has(key)||rank<next.get(key).rank)next.set(key,{rank,state})
+     }
+    }
+   }
+  }
+  const opts=[...next.values()].sort((a,b)=>a.rank-b.rank)
+  const width=fast?550:move?200:155
+  // Preserve geographic diversity for detours and long windows.
+  const cells=new Map(), selected=[], backup=[]
+  for(const {state} of opts){
+    const p=net.stops[state.pos],cell=Math.floor(p.lat*70)*10000+Math.floor(p.lng*45)
+    if((cells.get(cell)||0)>=(fast?12:5))backup.push(state)
+    else {cells.set(cell,(cells.get(cell)||0)+1);selected.push(state)}
+    if(selected.length>=width)break
+  }
+  states=selected.concat(backup).slice(0,width)
+  if(fast&&depth>3&&best<Infinity&&states.every(a=>a.arr>=best))break
+ }
+ found.sort((a,b)=>b.score-a.score||a.arr-b.arr)
+ const list=[],signatures=new Set()
+ for(const r of found){
+   if(signatures.has(r.key))continue
+   const shown=output(r,o)
+   if(o.maxKm&&shown.km>o.maxKm)continue
+   signatures.add(r.key);list.push(shown)
+   if(list.length===5)break
+ }
+ return {list,active}
+}

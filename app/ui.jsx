@@ -1,0 +1,164 @@
+'use client'
+import React,{useEffect,useRef,useState} from 'react'
+import {TrainFront,TramFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower} from 'lucide-react'
+import {colors} from './Map'
+import {clean} from '../public/engine.js'
+
+export const zone='Europe/Warsaw'
+export const ft=n=>String(n).padStart(2,'0')
+export const at=t=>ft(Math.floor(t/3600)%24)+':'+ft(Math.floor(t%3600/60))
+export const sec=s=>+s.slice(0,2)*3600+(+s.slice(3,5))*60
+export const day=d=>d.slice(6)+'.'+d.slice(4,6)+'.'+d.slice(0,4)
+export const iso=d=>d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)
+export const dur=v=>{let m=Math.ceil(v/60);return (m>=60?Math.floor(m/60)+' godz. ':'')+(m%60||!m?(m%60)+' min':'')}
+export const km=n=>n.toFixed(1).replace('.',',')+' km'
+export const count=n=>n+' '+(n===1?'przesiadka':[2,3,4].includes(n%10)&&![12,13,14].includes(n%100)?'przesiadki':'przesiadek')
+export const modes=['bad','fast','move']
+export const titles=['JakNieDojadę','JakSięSpóźnię','JakSięDotułam']
+export const labels=['Najgorzej','Najszybciej','Najwięcej ruchu']
+export const hints=['Nadkładaj drogi, zmieniaj pojazdy i czekaj na przystankach. Im gorzej, tym lepiej.','Liczy się wczesny przyjazd. Wybierz, ile ryzyka przy przesiadce możesz zaakceptować.','Podaj godzinę rozpoczęcia i zakończenia. Wypełnij ten czas podróżą z jak najkrótszymi postojami.']
+export const levels=['Lekko absurdalnie','Mocno absurdalnie','Komunikacyjna katastrofa','Transportowy armagedon']
+const profiles={bad:{why:'Dlaczego?',world:'Dookoła świata',late:'Nie zdążysz',night:'Ostatni kurs',chaos:'Transportowy chaos'},fast:{extreme:'Ekstremalnie szybki',balanced:'Zrównoważony',safe:'Bezpieczniejszy'},move:{motion:'Jak najwięcej ruchu',collect:'Kolekcjoner',unique:'Nie wracam do domu',wait:'Minimalne czekanie',tour:'Turysta przypadkowy'}}
+const profileText={why:'Maksymalna ocena absurdu',world:'Jak najwięcej dodatkowych kilometrów',late:'Krótkie, ryzykowne przesiadki',night:'Długie przerwy między kursami',chaos:'Różne środki transportu i przewoźnicy',extreme:'Minimalne bufory przy przesiadkach',balanced:'Równowaga między zapasem a godziną przyjazdu',safe:'Dodatkowy zapas na przesiadki',motion:'Wypełnij dostępny czas podróżą',collect:'Zbierz różne linie i przewoźników',unique:'Bez powtarzania odcinków',wait:'Unikaj czekania na przystankach',tour:'Odwiedź różne miejscowości'}
+export const operators={SKMT:'PKP SKM Trójmiasto',PR:'POLREGIO',IC:'PKP Intercity',ZTM:'ZTM Gdańsk',ZKM:'ZKM Gdynia',MZK:'MZK Wejherowo',PKS:'PKS Gdańsk (854, 856)'}
+export const kinds={train:'Kolej miejska i regionalna',long:'Kolej dalekobieżna',bus:'Autobusy',tram:'Tramwaje',trolley:'Trolejbusy',walk:'Pieszo',bike:'Rower',scooter:'Hulajnoga',taxi:'Taksówka',car:'Samochód'}
+export function SymbolMode({i}){
+ return <svg viewBox="0 0 42 36" width="38" height="32" fill="none" stroke="currentColor" strokeWidth="2.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{i===0?<><circle cx="7" cy="27" r="3.3"/><path d="M10 27c6 0 8-7 11-13 3-7-8-9-9-3-1 5 5 8 12 10 11 4 9 10 4 10-6 0-5-8-3-13 2-6 5-9 12-10m-5-4 5 4-4 6"/></>:i===1?<path d="M24.8 3 9 21h10l-2 12 16-19H22z"/>:<><path d="M12 9c4 1 5 6 10 5 4-1 5-5 7-3l1 7 6 5c3 2 3 6 0 6H14l-6-4 1-3m5 2h20m-11-8-2 3m6-2-2 3"/><path d="M4 13h8m-11 5h10M6 8h2"/></>}</svg>
+}
+export const ModeSelect=({mode,set,help})=><><div className="titleRow"><h1>Zaplanuj trasę</h1><button className="muted circle" onClick={help} aria-label="Jak działają tryby?"><CircleHelp size={20}/></button></div><div className="modes">{modes.map((k,i)=><button key={k} className={k===mode?'selected':''} aria-pressed={k===mode} title={titles[i]+' – '+hints[i]} onClick={()=>set(k)}><SymbolMode i={i}/>{labels[i]}</button>)}</div></>
+export function Field({value,which,stops,set,locate,pick}){
+ const [q,Q]=useState(null), [remote,R]=useState([]),[err,E]=useState(''),[cursor,C]=useState(0),[waiting,W]=useState(false)
+ const ref=useRef(),open=q!==null,first=which==='from',str=clean(q||'')
+ useEffect(()=>{
+   function close(e){if(!ref.current?.contains(e.target))Q(null)}
+   document.addEventListener('pointerdown',close);return()=>document.removeEventListener('pointerdown',close)
+ },[])
+ useEffect(()=>{
+   R([]);E('');C(0);W(false)
+   if(!q||q.trim().length<3)return
+   const c=new AbortController()
+   W(true)
+   const t=setTimeout(()=>fetch('/api/place?q='+encodeURIComponent(q.trim()),{signal:c.signal}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(R).catch(()=>{if(!c.signal.aborted)E('Adresy są chwilowo niedostępne. Wskaż punkt na mapie.')}).finally(()=>{if(!c.signal.aborted)W(false)}),520)
+   return()=>{clearTimeout(t);c.abort()}
+ },[q])
+ const match=open?(str?stops.map(s=>{const name=clean(s.name),full=clean(s.name+' '+s.town+' '+(s.src==='rail'?'PKP SKM':'')+' '+(s.name==='Gdańsk Port Lotniczy'?'lotnisko airport':''))
+ return [s,name===str?0:name.startsWith(str+' ')?1:name.startsWith(str)?2:full.includes(str)?3:str.split(' ').every(w=>full.includes(w))?4:9]}).filter(r=>r[1]<9).sort((a,b)=>a[1]-b[1]||(b[0].src==='rail')-(a[0].src==='rail')||a[0].name.length-b[0].name.length).slice(0,10).map(p=>p[0]):['Gdańsk Główny','Gdynia Główna','Sopot','Wejherowo','Gdańsk Port Lotniczy','Luzino','Rumia'].map(n=>stops.find(s=>s.name===n)).filter(Boolean)):[]
+ const list=[...match.slice(0,remote.length?4:10),...remote,...match.slice(remote.length?4:10)]
+ const choose=s=>{Q(null);if(s)set(s)}
+ return <div ref={ref} className={'field '+(first?'origin':'destination')+(open?' open':'')}>
+  <span className="pointIcon">{first?<i/>:<MapPin size={20} strokeWidth={2.5}/>}</span>
+  <input aria-label={first?'Skąd':'Dokąd'} placeholder={first?'Skąd jedziesz?':'Dokąd jedziesz?'} value={open?q:value?.name||''} autoComplete="off" onFocus={()=>Q('')} onChange={e=>Q(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){Q(null);e.target.blur()}if(e.key==='Enter'){e.preventDefault();if(list[cursor]){choose(list[cursor]);e.target.blur()}}if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();C(Math.max(0,Math.min(list.length-1,cursor+(e.key==='ArrowDown'?1:-1))))}}}/>
+  {(open||value)&&<button aria-label={first?'Wyczyść początek':'Wyczyść cel'} className="clear" onClick={()=>{Q(null);set(null);ref.current.querySelector('input').focus();Q('')}}><X size={16}/></button>}
+  {open&&<div className="suggest shadow">
+   <div className="chooseRow"><button onClick={()=>{choose(null);locate()}}><LocateFixed size={17}/>Moja pozycja</button><button onClick={()=>{choose(null);pick()}}><MapPinned size={17}/>Z mapy</button></div>
+   {!str&&<small>Popularne miejsca</small>}
+   {list.map((s,i)=><button key={s.src+s.key+i} onClick={()=>choose(s)} className={i===cursor?'hovered':''}>{s.src==='rail'?<TrainFront size={19}/>:s.src==='point'?<MapPin size={19}/>:<Bus size={19}/>}<span>{s.name}<small>{s.src==='point'?'OpenStreetMap':s.src==='rail'?'Stacja kolejowa':operators[s.src]+' · '+s.town}</small></span></button>)}
+   {waiting?<small>Szukam adresów…</small>:err?<small>{err}</small>:!list.length&&<small>Brak wyników. Spróbuj krótszej nazwy.</small>}
+  </div>}
+ </div>
+}
+export function Sheet({title,close,children,footer}){
+ const ref=useRef()
+ useEffect(()=>{const dialog=ref.current;dialog.showModal();return()=>dialog.close()},[])
+ return <dialog ref={ref} onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}><div className="dialogBody"><div className="sheetHead"><h2>{title}</h2><button className="circle" aria-label="Zamknij" onClick={close}><X size={22}/></button></div><div className="sheetContent">{children}</div>{footer&&<footer>{footer}</footer>}</div></dialog>
+}
+function Choice({label,value,choices,set}){
+ return <label className="choice">{label}<span><select value={value} onChange={e=>set(+e.target.value)}>{choices.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select><ChevronDown size={16}/></span></label>
+}
+export function TimeSheet({o,close,apply,today,now}){
+ const [draft,D]=useState(o),move=o.mode==='move',fast=o.mode==='fast'
+ const set=p=>D({...draft,...p})
+ return <Sheet title="Data i godzina" close={close} footer={<button className="primary" disabled={!draft.date||draft.start<0||draft.deadline&&draft.end<0} onClick={()=>apply(draft)}>Zastosuj</button>}>
+  <div className="row seg">{[0,1,2].map((s,i)=><button key={s} onClick={()=>set(i===0?{date:today,start:now}:{date:new Date(Date.parse(iso(today))+(i-1)*86400000).toISOString().slice(0,10).replaceAll('-','')})}>{['Teraz','Dzisiaj','Jutro'][i]}</button>)}</div>
+  <label className="edit">Data wyjazdu<input type="date" value={draft.date?iso(draft.date):''} onChange={e=>set({date:e.target.value.replaceAll('-','')})}/></label>
+  <label className="edit">Wyruszam o<input type="time" value={draft.start<0?'':at(draft.start)} onChange={e=>set({start:e.target.value?sec(e.target.value):-1})}/></label>
+  {fast&&<label className="toggle"><input type="checkbox" checked={draft.deadline} onChange={()=>set({deadline:!draft.deadline})}/>Zdążę czy nie? Ustaw termin przyjazdu</label>}
+  {(move||fast&&draft.deadline)&&<label className="edit">Na miejscu do<input type="time" value={draft.end<0?'':at(draft.end)} onChange={e=>set({end:e.target.value?sec(e.target.value):-1})}/>{draft.end<=draft.start&&<small>Przyjazd następnego dnia</small>}</label>}
+  <p className="note">Czas lokalny w Polsce. Dostępność kursów zależy od kalendarza przewoźnika.</p>
+ </Sheet>
+}
+export function Filters({o,close,apply,defaults}){
+ const [d,D]=useState(o),set=p=>D({...d,...p})
+ function boxes(dict,individual=false){
+  return Object.entries(dict).map(([k,v])=>{
+   const prop=individual?'personal':'off',has=d[prop].includes(k)
+   return <label className="toggle" key={k}><input type="checkbox" checked={individual?has:!has} onChange={()=>set({[prop]:has?d[prop].filter(x=>x!==k):[...d[prop],k]})}/>{v}</label>
+  })
+ }
+ return <Sheet title="Ustawienia trasy" close={close} footer={<><button className="textbtn" onClick={()=>D({...o,...defaults})}><RotateCcw size={17}/>Resetuj</button><button className="primary" onClick={()=>apply(d)}>Zastosuj filtry</button></>}>
+  <h3>Przewoźnicy i organizatorzy</h3><div className="checks">{boxes(operators)}</div>
+  {!d.off.includes('SKMT')&&<><h3>Rodzaje SKM</h3>{boxes({local:'Zwykła · S1',express:'Szybsza · R3, R31, RE3, RE31'})}<p className="note">Szybsze pociągi pomijają część przystanków na odcinku Wejherowo – Gdańsk Główny.</p></>}
+  <h3>Środki transportu</h3>{boxes(Object.fromEntries(Object.entries(kinds).slice(0,6)))}
+  <h3>Transport indywidualny</h3><div className="checks">{boxes(Object.fromEntries(Object.entries(kinds).slice(6)),true)}</div>
+  <p className="note">Opcjonalne odcinki drogowe według OSRM. Włączenie wysyła współrzędne do routing.openstreetmap.de. Czas odbioru taksówki i parkowania jest szacowany. Zapewnij dostęp do pojazdu.</p>
+  <h3>Ograniczenia</h3>
+  <Choice label="Maks. przesiadek" value={d.changes} choices={[[0,'Bezpośrednio'],[1,'1'],[2,'2'],[5,'5'],[10,'10'],[999,'Bez limitu']]} set={changes=>set({changes})}/>
+  <Choice label="Maks. czas podróży" value={d.maxTime} choices={[[60,'1 godz.'],[120,'2 godz.'],[180,'3 godz.'],[360,'6 godz.'],[0,'Bez limitu']]} set={maxTime=>set({maxTime})}/>
+  <Choice label="Maks. czas pieszo" value={d.walk} choices={[[0,'0 min'],[15,'15 min'],[30,'30 min'],[60,'60 min'],[1440,'Bez limitu']]} set={walk=>set({walk})}/>
+  {[['minChanges','Min. przesiadek'],['minTime','Min. czas podróży (min)'],['maxWait','Maks. czekanie (min)'],['maxKm','Maks. dystans (km)']].map(([key,l])=><label className="choice" key={key}>{l}<input type="number" min="0" placeholder="Bez limitu" value={d[key]||''} onChange={e=>set({[key]:Math.max(0,Math.floor(+e.target.value))})}/></label>)}
+  <label className="toggle"><input type="checkbox" checked={d.noRepeat||d.profile==='unique'} disabled={d.profile==='unique'} onChange={()=>set({noRepeat:!d.noRepeat})}/>Nie powtarzaj odcinków</label>
+  <p className="note">Wyszukiwanie obejmuje do 24 godzin. Wyniki to wybrane warianty, z zachowaniem minimalnych buforów na przesiadki. Przejścia między przystankami są szacowane.</p>
+ </Sheet>
+}
+export function Strategy({o,change}){
+ const bad=o.mode==='bad'
+ return <div className={'strategy '+(bad?'bad':'')}>
+  {bad?<><div className="between"><strong>Poziom absurdu</strong><span>{levels[o.level-1]}</span></div>
+    <div className="slider"><div className="bar"><i style={{width:(o.level-1)*100/3+'%'}}/>{[0,1,2,3].map(i=><b className={o.level>i?'hit':''} key={i}/>)}</div><input type="range" min="1" max="4" step="1" aria-label="Poziom absurdu" value={o.level} onChange={e=>change({level:+e.target.value})}/></div></>:<strong>{o.mode==='fast'?'Poziom ryzyka':'Cel podróży'}</strong>}
+  <label className="profile"><Settings2 size={18}/><span>{bad?'Tryb specjalny':'Wariant'}</span><select aria-label="Wariant trasy" value={o.profile} onChange={e=>change({profile:e.target.value})}>{Object.entries(profiles[o.mode]).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select><ChevronDown size={17}/></label>
+  {!bad&&<small className="profileHint">{profileText[o.profile]}</small>}
+ </div>
+}
+export function Badge({l}){
+ const Icon={train:TrainFront,long:TrainFront,bus:Bus,trolley:Bus,tram:TramFront,walk:Footprints,car:Car,taxi:Car,scooter:Bike,bike:Bike}[l.kind]||Bus
+ return <span className={'badge '+l.kind} style={{'--c':colors[l.kind]}}><Icon size={16} strokeWidth={2.3}/>{l.op==='SKMT'&&'SKM '}{l.line||(l.kind==='walk'?Math.ceil(l.seconds/60)+'′':kinds[l.kind])}{l.op==='SKMT'&&<em>{l.fast?'szybka':'zwykła'}</em>}</span>
+}
+function Verdict({r,o}){
+ if(o.mode!=='fast'||!o.deadline)return null
+ const delta=o.end-r.arr
+ return <div className={'verdict '+(delta<300?'low':'')}>{delta<-300?'Praktycznie niemożliwe':delta<0?'Mała szansa':delta<420||r.penalty>8?'Ryzykownie':'Duża szansa'} · {dur(Math.abs(delta))} {delta<0?'po czasie':'zapasu'}</div>
+}
+export function Result({r,o,selected,select,open,fav,save}){
+ return <article className={'result '+(selected?'chosen':'')} onClick={select} tabIndex={0} role="button" aria-label={'Pokaż na mapie, '+dur(r.total)} onKeyDown={e=>{if(e.key==='Enter')select()}}>
+  <div className="between"><div className="times">{at(r.dt)} <span>–</span> {at(r.arr)}{r.arr>=86400&&<sup> +1</sup>}</div><strong>{dur(r.arr-r.dt)}</strong></div>
+  <div className="badgeRow">{r.legs.map((l,i)=><React.Fragment key={i}>{i>0&&<ChevronRight className="chev" size={14}/>}<Badge l={l}/></React.Fragment>)}</div>
+  <div className="meta">{count(r.changes)} · {km(r.km)} · {r.live?'Z prognozą':'Plan'}</div>
+  {r.legs[0]?.from.platform&&<div className="firstPlatform"><TrainFront size={15}/>{'Peron '+r.legs[0].from.platform}{r.legs[0].from.track?' · tor '+r.legs[0].from.track:''} · {r.legs[0].from.name}</div>}
+  <Verdict r={r} o={o}/>
+  <div className="between bottom"><span className={'mark '+o.mode}>{o.mode==='bad'?'Absurd '+r.score+'/100':o.mode==='move'?r.name:r.risk}</span><button className="detailsBtn" onClick={e=>{e.stopPropagation();open()}}>Szczegóły</button></div>
+ </article>
+}
+function Platform({l,s}){
+ if(!['train','long'].includes(l.kind))return null
+ return <div className="platform">{s.platform?'Peron '+s.platform+(s.track?' · tor '+s.track:''):'Brak numeru peronu w rozkładzie'}</div>
+}
+export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
+ return <>
+  <div className="between"><div className="times">{at(r.dt)} – {at(r.arr)}{r.arr>=86400?' +1':''}</div><b>{dur(r.arr-r.dt)}</b></div>
+  <div className="meta wide">{km(r.km)} · {count(r.changes)} · {r.live?'Częściowo na żywo':'Według rozkładu'}</div>
+  {r.dt>o.start&&<p className="note">Łącznie z czekaniem od {at(o.start)} · {dur(r.total)}</p>}<div className="stats"><div>W ruchu<b>{dur(r.moving)}</b></div><div>Oczekiwanie<b>{dur(r.wait)}</b></div><div>Pieszo<b>{dur(r.walk)}</b></div></div>
+  <Verdict r={r} o={o}/>
+  <div className={'quip '+o.mode}><strong>{o.mode==='bad'?r.name+' · '+r.score+'/100':o.mode==='fast'?r.risk:r.name}</strong>{o.mode==='bad'?r.explain:o.mode==='fast'?'Ocena uwzględnia zapas na przesiadki i dostępne prognozy. Sprawdź również komunikaty.':'W planie uwzględniono oczekiwanie od wybranej godziny startu.'}</div>
+  <div className="row actions"><button onClick={save}><Heart size={18} fill={fav?'currentColor':'none'}/>{fav?'Zapisano':'Zapisz trasę'}</button><button className={track?'track':''} onClick={()=>setTrack(!track)}><BellRing size={17}/>{track?'Zakończ śledzenie':'Śledź podróż'}</button></div>
+  {track&&<p className="note">Co minutę sprawdzamy alternatywy w otwartej karcie. W trakcie jazdy wybierz „Ratuj mnie”, aby przeliczyć z GPS.</p>}
+  {r.legs.map((l,i)=>{
+   const prev=i?r.legs[i-1].arr:o.start,wait=l.dt-prev
+   return <div key={i}>
+    {wait>0&&<div className="wait"><Clock3 size={15}/>{i?'Na przesiadkę':'Do odjazdu'} · {dur(wait)}{l.buffer>0&&<span className={l.spare<120?'warn':''}>Zapas {Math.floor(l.spare/60)} min</span>}</div>}
+    <div className="leg" style={{'--c':colors[l.kind]}}>
+     <div className="place"><b>{at(l.dt)}</b><button onClick={()=>onFocus(l.from)}>{l.from.name}</button></div>
+     <Platform l={l} s={l.from}/>
+     <div className="legContent"><div className="badgeRow"><Badge l={l}/><strong>{dur(l.arr-l.dt)}</strong></div>
+     {l.op?<><div>{operators[l.op]} {l.num?'· '+l.num:''}</div><div>Kierunek {l.head}</div>{l.op==='PKS'&&<small>Wybrane przystanki odcinka Gdańsk – Kolbudy. Potwierdź kurs w PKS.</small>}
+     <small>{l.live?'Prognoza · plan '+at(l.plan)+(l.dt>l.plan?' · +'+Math.round((l.dt-l.plan)/60)+' min':''):'Odjazd planowy'}{l.mean!=null?' · średnie opóźnienie z lokalnych pomiarów '+Math.round(l.mean/60)+' min':''}</small>
+     {l.from.request&&<small>Przystanek na żądanie</small>}
+     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><span>{at(s.arr)}</span><span>{s.name}{s.skip?' · pominięty':''}{s.platform?' · per. '+s.platform:''}</span></div>)}</details>}</>:<small>Około {Math.round(l.metres)} m · {l.kind==='walk'?'szacowane przejście':'szacunek drogowy OSRM'}</small>}
+     </div>
+     <div className="place"><b>{at(l.arr)}</b><button onClick={()=>onFocus(l.to)}>{l.to.name}</button></div>
+     <Platform l={l} s={l.to}/>
+    </div>
+   </div>
+  })}
+  <p className="note">Perony i tory są planowe. Sprawdź tablice na stacji. Odległości piesze są orientacyjne i mogą nie uwzględniać przeszkód. Odcinki dalekobieżne mogą wymagać rezerwacji.</p>
+ </>
+}

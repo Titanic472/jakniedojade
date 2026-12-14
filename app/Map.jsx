@@ -1,0 +1,189 @@
+'use client'
+import React,{useEffect,useRef,useState} from 'react'
+import {Bus, Plus,Minus,LocateFixed,Scan,Layers,TrainFront,MapPin,Footprints, Navigation2,Map as MapIcon, TramFront, X} from 'lucide-react'
+
+const esc=s=>String(s||'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[k])
+export const colors={train:'#6840ed',long:'#d43c79',bus:'#167be8',trolley:'#008777',tram:'#ed6141',walk:'#4c4a59',taxi:'#ac6404',car:'#2467db',scooter:'#0a8262',bike:'#0a8262'}
+const glyph={train:TrainFront,long:TrainFront,tram:TramFront,walk:Footprints}
+let loading
+function load(){
+ if(!loading)loading=new Promise((resolve,reject)=>{
+  const s=document.createElement('script')
+  s.src='/leaflet.js';s.onload=()=>resolve(window.L);s.onerror=reject;document.head.appendChild(s)
+ })
+ return loading
+}
+function base(L,map,[tiles,places,refs]){
+ const grid=L.gridLayer({minZoom:7,maxNativeZoom:15,tileSize:256,noWrap:true,keepBuffer:2,updateWhenIdle:true})
+ const styles=['#bedebd','#d5e8c9','#f9efce','#e1e2e4','#a9d8f6','#aad8ef','#b3b6b9','#ffffff','#fff','#fff','#fffefc','#ffe8a6','#cfd0d2']
+ grid.createTile=({x,y,z})=>{
+   const el=document.createElement('canvas'),ctx=el.getContext('2d')
+   const ratio=Math.min(2,window.devicePixelRatio||1.5)
+   el.width=el.height=256*ratio
+   ctx.scale(ratio,ratio)
+   ctx.fillStyle='#efece6';ctx.fillRect(0,0,256,256)
+   const f=2**(z-12),side=256*f
+   for(let xx=Math.floor(x/f);xx<Math.ceil((x+1)/f);xx++)for(let yy=Math.floor(y/f);yy<Math.ceil((y+1)/f);yy++){
+     const geo=tiles[xx+'-'+yy]
+     if(!geo)continue
+     ctx.save();ctx.translate(xx*side-x*256,yy*side-y*256)
+     ctx.beginPath();ctx.rect(-.3,-.3,side+.6,side+.6);ctx.clip()
+     ctx.scale(f/16,f/16)
+     for(let i=0;i<geo.length;i++){
+       if(!geo[i].length||z<10&&[6,7,8].includes(i))continue
+       ctx.beginPath()
+       for(const a of geo[i]){
+         ctx.moveTo(a[0],a[1])
+         for(let j=2;j<a.length;j+=2)ctx.lineTo(a[j],a[j+1])
+       }
+       if(i<5){ctx.fillStyle=styles[i];ctx.fill();continue}
+       let w=[0,0,0,0,0,1.3,1,.95,1.6,2.4,3.3,4.2,3.5][i]*Math.max(.63,Math.sqrt(f))
+       ctx.lineCap=ctx.lineJoin='round'
+       if(i>=9){
+         ctx.lineWidth=(w+.95)*16/f;ctx.strokeStyle=i===11?'#e4c47d':'#d9d7d1';ctx.stroke()
+       }
+       ctx.lineWidth=w*16/f;ctx.strokeStyle=styles[i];ctx.stroke()
+     }
+     ctx.restore()
+   }
+   return el
+ }
+ grid.addTo(map)
+ const layer=L.layerGroup().addTo(map)
+ const order={city:0,town:1,suburb:2,village:3,hamlet:4}
+ places.sort((a,b)=>(order[a[1]]-order[b[1]])||(a[4]-b[4]))
+ function labels(){
+  layer.clearLayers()
+  const z=map.getZoom(),occupied=[],size=map.getSize()
+  if(z>14)return
+  const mark=(pos,name,font,cl)=>{
+    const a=map.latLngToContainerPoint(pos),w=name.length*font*.32+10
+    if(a.x<0||a.x>size.x||a.y<0||a.y>size.y)return
+    if(occupied.some(([x,y,r])=>Math.abs(x-a.x)<r+w&&Math.abs(y-a.y)<(font+14)))return
+    occupied.push([a.x,a.y,w])
+    L.marker(pos,{pane:'shadowPane',interactive:false,keyboard:false,icon:L.divIcon({className:'carto',iconSize:[0,0],html:'<span class="'+cl+'" style="font-size:'+font+'px">'+esc(name)+'</span>'})}).addTo(layer)
+  }
+  for(const [name,cl,x,y,rank] of places){
+    if(cl==='hamlet'&&z<12||cl==='village'&&z<10||cl==='suburb'&&z<10.5)continue
+    const major=['Sopot','Gdynia','Gdańsk'].includes(name)
+    const p=map.unproject([x/16,y/16],12)
+    mark(p,name,major?21:cl==='city'||cl==='town'?16:cl==='suburb'?12:13,major?'big':cl)
+  }
+  for(const [name,x,y] of refs)if(z>10)mark(map.unproject([x/16,y/16],12),name,12,'road')
+  if(z<13.2)mark([54.465,18.75],'Zatoka Gdańska',17,'sea')
+ }
+ labels();map.on('moveend zoomend resize',labels)
+ return {grid,layer,labels}
+}
+export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show,locate,focus,mobileMap,info,request}){
+ const ref=useRef(), m=useRef(), callback=useRef(),[ready,readySet]=useState(false),[pin,pinSet]=useState(null),[street,setStreet]=useState(false),[fault,setFault]=useState(false)
+ callback.current=onPick
+ useEffect(()=>{
+  let dead=false, observer
+  Promise.all([load(),fetch('/data/coast.bin').then(r=>new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json()).catch(()=>null)]).then(([L,geo])=>{
+    if(dead)return
+    const map=L.map(ref.current,{zoomControl:false,attributionControl:false,zoomSnap:.25,zoomDelta:.75,minZoom:8,maxZoom:18,preferCanvas:true,maxBounds:[[53.9,17.4],[55.03,19.5]],maxBoundsViscosity:1}).setView([54.431,18.57],11.5)
+    let bg=geo&&base(L,map,geo)
+    const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19})
+    let failed=false
+    osm.on('tileerror',()=>{failed=true;map.removeLayer(osm);setStreet(false);setFault(true)})
+    const check=()=>{
+      if(!failed&&(map.getZoom()>14||m.current.street||!bg))osm.addTo(map)
+      else map.removeLayer(osm)
+    }
+    m.current={map,L,bg,osm,route:L.layerGroup().addTo(map),vehicles:L.layerGroup().addTo(map),check}
+    map.on('zoomend',check)
+    check()
+    map.on('click',e=>pinSet({name:'Punkt na mapie',src:'point',key:String(e.latlng),lat:e.latlng.lat,lng:e.latlng.lng}))
+    observer=new ResizeObserver(()=>map.invalidateSize());observer.observe(ref.current)
+    readySet(true)
+  }).catch(()=>setFault(true))
+  return ()=>{dead=true;observer?.disconnect();m.current?.map.remove();m.current=null}
+ },[])
+ useEffect(()=>{
+   if(!ready)return
+   const c=m.current;c.street=street;c.check()
+   if(c.bg){if(street)c.map.removeLayer(c.bg.layer);else c.bg.layer.addTo(c.map)}
+ },[street,ready])
+ const fit=()=>{
+   const c=m.current;if(!c?.bounds)return
+   c.map.invalidateSize()
+   const small=c.map.getSize().x<600
+   c.map.fitBounds(c.bounds,{paddingTopLeft:[small?45:130,small?88:100],paddingBottomRight:[small?60:135,small?84:92],maxZoom:15,animate:false})
+ }
+ useEffect(()=>{
+   if(!ready)return
+   const {L,map,route:g}=m.current;g.clearLayers()
+   if(!from||!to)return
+   const points=[[from.lat,from.lng],[to.lat,to.lng]],tags=[]
+   const legs=route?.legs||[]
+   function marker(pos,html,top=0){
+     return L.marker(pos,{keyboard:false,interactive:false,zIndexOffset:top,icon:L.divIcon({className:'custom',iconSize:[0,0],html})}).addTo(g)
+   }
+   for(const wide of [true,false])legs.forEach((l,i)=>{
+    const path=l.path
+    const walk=l.kind==='walk'
+    const line=L.polyline(path,{weight:wide?(walk?7:10):walk?4:6,color:wide?'white':colors[l.kind],opacity:wide?.94:1,dashArray:walk?'1,8':undefined,lineCap:'round',lineJoin:'round',interactive:!wide}).addTo(g)
+    if(!wide){
+     points.push(...path)
+     if(!walk){
+      const label=((l.op==='SKMT'?'SKM ':'')+(l.line||''))
+      if(l.line)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,kind:l.kind})
+      if(l.stops)for(let k=1;k<l.stops.length-1;k++){
+       const s=l.stops[k];if(s.skip)continue
+       L.circleMarker([s.lat,s.lng],{radius:3.1,fillColor:'white',fillOpacity:1,color:colors[l.kind],weight:2}).bindTooltip(esc(s.name)).addTo(g)
+      }
+      if(i)marker(path[0],'<i class="changePin"></i>',100)
+      line.bindTooltip(esc(label)+' · '+esc(l.head||l.to.name))
+     }
+    }
+   })
+   m.current.bounds=L.latLngBounds(points)
+   fit()
+   const placed=points.slice(0,2).map(p=>map.latLngToContainerPoint(p))
+   for(const {pos,text,kind} of tags){
+     const p=map.latLngToContainerPoint(pos)
+     if(placed.some(q=>p.distanceTo(q)<58))continue
+     placed.push(p)
+     const icon='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.3" stroke-linecap="round"><rect x="4" y="3" width="16" height="16" rx="4"/><path d="M5 11h14M8 15h1m6 0h1M8 19l-2 3m10-3 2 3"/></svg>'
+     marker(pos,'<span class="lineTag" style="background:'+colors[kind]+'">'+icon+' '+esc(text)+'</span>',300)
+   }
+   for(const [i,p] of [from,to].entries()){
+     const flip=map.latLngToContainerPoint(points[i]).x>map.getSize().x*.55
+     marker(points[i],'<div class="endpoint '+(i?'finish':'start')+(flip?' flip':'')+'"><b>'+(i?'B':'A')+'</b><span>'+esc(p.name)+'</span></div>',1000+i)
+   }
+ },[ready,from,to,route,mobileMap])
+ useEffect(()=>{
+   if(!ready||!focus)return
+   m.current.map.setView([focus.lat,focus.lng],15)
+ },[ready,focus])
+ useEffect(()=>{
+   if(!ready)return
+   const {vehicles:g,L}=m.current;g.clearLayers()
+   if(show)for(const [x,y,line,id,ts,src] of positions){
+    L.marker([x,y],{icon:L.divIcon({className:'veh',iconSize:[32,24],html:'<span>'+esc(line||'•')+'</span>'})}).bindTooltip(esc(src)+' · '+new Date(ts*1000).toLocaleTimeString('pl-PL',{timeZone:'Europe/Warsaw'})).addTo(g)
+   }
+ },[ready,positions,show])
+ useEffect(()=>{
+   if(!ready||!pin)return
+   const {map,L}=m.current
+   const p=L.circleMarker([pin.lat,pin.lng],{radius:8,color:'white',fillColor:'#16171a',fillOpacity:1}).addTo(map)
+   return ()=>p.remove()
+ },[pin,ready])
+ return <div className={'mapbox '+(mobileMap?'mobileMap':'')}>
+  <div className="leaf" ref={ref} aria-label="Mapa trasy. Wybierz na niej punkt początkowy lub końcowy."/>
+  <div className="maptools">
+   <button className={'liveToggle shadow '+(show?'on':'')} onClick={onToggle}><Bus size={19}/>Pojazdy na żywo<i/></button>
+   {show&&<div className="rtstate shadow">{positions.length?positions.length+' pojazdów · '+[rt.gd?.fresh?'Gdańsk':'',rt.gps?.fresh?'Gdynia':''].filter(Boolean).join(' i '):'Brak świeżych pozycji GPS'}</div>}
+  </div>
+  <div className="maplayers"><button title="Zmień mapę" aria-label="Zmień mapę" aria-pressed={street} className={'shadow square '+(street?'dark':'')} onClick={()=>setStreet(!street)}><Layers size={21}/></button></div>
+  <div className="mapctrl">
+   <button title="Pokaż całą trasę" aria-label="Pokaż całą trasę" className="shadow square" onClick={fit}><Scan size={21}/></button>
+   <button title="Moja lokalizacja" aria-label="Moja lokalizacja" className="shadow square" onClick={locate}><LocateFixed size={21}/></button>
+   <div className="zoom shadow"><button className="square" title="Przybliż" aria-label="Przybliż" onClick={()=>m.current?.map.zoomIn()}><Plus size={22}/></button><button className="square" title="Oddal" aria-label="Oddal" onClick={()=>m.current?.map.zoomOut()}><Minus size={22}/></button></div>
+  </div>
+  {fault&&<div className="mapMsg">Mapa uliczna niedostępna. Widok regionalny.</div>}
+  {(pin||request)&&<div className="pick shadow"><div><MapPin size={18}/>{pin?'Punkt na mapie':request==='from'?'Wskaż początek na mapie':'Wskaż cel na mapie'}<button aria-label="Zamknij" onClick={()=>{pinSet(null);callback.current(null,null)}}><X size={20}/></button></div>{pin&&<section>{['from','to'].map((k,i)=><button key={k} onClick={()=>{callback.current(k,pin);pinSet(null)}}>{i?'Tu wysiadam':'Stąd ruszam'}</button>)}</section>}</div>}
+  <div className="attr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a> · <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a></div>
+ </div>
+}
