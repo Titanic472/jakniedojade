@@ -1,7 +1,9 @@
 'use client'
-import React,{useEffect,useRef,useState} from 'react'
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {TrainFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower,Database,Map as MapIcon,List,Trash2, CircleCheck, LifeBuoy, ArrowLeft,PanelLeft,HelpCircle} from 'lucide-react'
 import CityMap from './Map'
+import {pointKey} from './points'
+import {makePage,addPage,updatePage} from './results'
 import {plusDay} from '../public/engine.js'
 import {zone,ft,at,sec,day,iso,dur,km,count,modes,titles,labels,hints,levels,operators,kinds,SymbolMode,Field,ModeSelect,Sheet,TimeSheet,Filters,Strategy,Result,Itinerary} from './ui'
 const base={bad:{level:2,changes:2,maxTime:120,minChanges:0,minTime:0,walk:30,off:[],personal:[],profile:'why',maxWait:0,maxKm:0,noRepeat:true},fast:{changes:5,maxTime:0,profile:'balanced',noRepeat:false},move:{changes:999,maxTime:0,profile:'motion',noRepeat:false}}
@@ -19,60 +21,110 @@ function initial(){
 }
 const sources={rail:'Kolej · PKP PLK',ZTM:'ZTM Gdańsk',ZKM:'ZKM Gdynia',MZK:'MZK Wejherowo',PKS:'PKS Gdańsk · fragment'}
 const prepare=o=>({...o,end:o.end<=o.start?o.end+86400:o.end})
-const identity=o=>[o.mode,o.from?.name,o.to?.name,o.off.join(),o.profile].join('|')
+const identity=o=>[o.mode,pointKey(o.from),pointKey(o.to),o.off.join(),o.profile].join('|')
 const timeStamp=t=>new Date(t).toLocaleString('pl-PL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:zone})
-const similar=(a,b)=>a.legs.map(l=>l.trip||l.kind).join()===b.legs.map(l=>l.trip||l.kind).join()
+const similar=(a,b)=>a.uid===b.uid
 function read(key){try{return JSON.parse(localStorage.getItem('jaknie-'+key))||[]}catch{return []}}
 function save(key,d){try{localStorage.setItem('jaknie-'+key,JSON.stringify(d))}catch{}}
 export default function App(){
- const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[show,Show]=useState(false),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[mobile,Mobile]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
+ const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[show,Show]=useState(false),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
+ const [pin,Pin]=useState(null)
+ const sentinel=useRef(),pagePending=useRef(false),returnTop=useRef(null),restore=useRef(false)
  const worker=useRef(),seq=useRef(0),qref=useRef(),current=useRef(),toast=useRef(),panel=useRef(),section=useRef(),check=useRef(false),loaded=useRef(false)
  current.current={o,res,idx,track,show,details}
  const date=clock(),r=res?.list[idx],fav=favs.some(f=>identity(f)===identity(o))
+ const view=request?'pick':details&&r?'detail':res?'list':'form'
+ function clearPending(){
+   pagePending.current=false;LoadingMore(false)
+ }
+ function showDetail(index){
+   returnTop.current=panel.current?.scrollTop||0
+   restore.current=false
+   I(index);T(false);Alt(null);Expand(false);D(true)
+ }
+ function backToList(){restore.current=true;Expand(false);D(false)}
+ function edit(){
+   Pin(null);R(null);D(false);I(0);Expand(false);Request(null);T(false);Alt(null)
+   clearPending();B(false);E('');seq.current++;qref.current=null
+   panel.current?.scrollTo(0,0)
+ }
+ useLayoutEffect(()=>{
+   if(view==='detail')panel.current?.scrollTo(0,0)
+   if(view==='list'&&restore.current){
+      if(panel.current)panel.current.scrollTop=returnTop.current||0
+      restore.current=false
+   }
+ },[view])
  const note=m=>{Msg(m);clearTimeout(toast.current);toast.current=setTimeout(()=>Msg(''),4800)}
- const change=p=>{const d={...o,...p};O(d);R(null);E('');D(false);I(0);T(false);Alt(null);B(false);seq.current++;qref.current=null}
- function submit(form,keep=false,quiet=false,monitor=false){
+ const change=p=>{
+   O(prev=>({...prev,...p}));R(null);E('');D(false);I(0);T(false);Alt(null);B(false)
+   clearPending();seq.current++;qref.current=null;Request(null);Expand(false)
+ }
+ function submit(form,keep=false,quiet=false,monitor=false,append=false){
    if(!form.from||!form.to){note('Wybierz początek i cel podróży.');return}
    if(form.from.src===form.to.src&&form.from.key===form.to.key&&form.mode==='fast'){note('Jesteś już na miejscu. Wybierz inny cel.');return}
    if(form.minChanges>form.changes||form.maxTime&&form.minTime>form.maxTime){note('Sprawdź minimalne i maksymalne wartości w filtrach.');return}
+   if(!worker.current||!loaded.current){note('Jeszcze moment, wczytuję rozkłady.');return}
    const normalized=prepare(form)
+   const old=current.current
+   const sameStart=pointKey(form.from)===pointKey(old.o.from)
+   const after=append?old.res?.next:quiet&&sameStart?old.res?.list[old.idx]?.after:null
+   if(quiet&&pagePending.current&&!append)return
+   if(after!=null){
+      normalized.after=after
+      normalized.exclude=old.res.list.filter(x=>append||x.dt<=after).map(x=>x.uid)
+   }
    if(!quiet){
-    O(form);E('');B(true);D(false);T(false);Alt(null);R(null);I(0)
+    clearPending();Request(null);Expand(false);O(form);E('');B(true);D(false);T(false);Alt(null);R(null);I(0)
     if(keep){
       const arr=[form,...read('history').filter(f=>identity(f)!==identity(form))].slice(0,20)
       save('history',arr);H(arr)
     }
    }
-   qref.current={form,keep,quiet,monitor}
+   qref.current={form,keep,quiet,monitor,append,after:after??null}
    worker.current.postMessage({type:'plan',id:++seq.current,o:normalized})
    if(!quiet&&form.date===clock().date)worker.current.postMessage({type:'live'})
  }
+ function more(){
+   const latest=current.current
+   if(pagePending.current||latest.details||latest.res?.next==null)return
+   pagePending.current=true;LoadingMore(true)
+   submit(latest.o,false,true,false,true)
+ }
+ useEffect(()=>{
+   const el=sentinel.current
+   if(!el||view!=='list'||res?.retry||loadingMore||res?.next==null||typeof IntersectionObserver==='undefined')return
+   const observer=new IntersectionObserver(entries=>{
+     if(entries.some(e=>e.isIntersecting))more()
+   },{root:panel.current,rootMargin:'0px 0px 240px 0px'})
+   observer.observe(el)
+   return()=>observer.disconnect()
+ },[view,res?.next,res?.retry,loadingMore])
  function monitorFresh(){
    const {o,res,track,idx}=current.current
    const c=clock()
-   if(!res||!qref.current||o.date!==c.date||o.start>c.start+10800||o.start<c.start-86400)return
+   if(!res||!qref.current||pagePending.current||o.date!==c.date||o.start>c.start+10800||o.start<c.start-86400)return
    if(o.start<c.start-60&&!track)return
    let form=o
    if(track&&res.list[idx]){
     const ride=res.list[idx].legs.find(l=>l.trip&&l.arr>c.start)
     if(ride&&ride.dt<c.start)form={...o,from:ride.to,start:Math.ceil(ride.arr/60)*60+5*60,mode:'fast',profile:'balanced',minTime:0,minChanges:0,maxTime:0}
     else if(c.start>o.start)form={...o,start:c.start}
-    if(form.from.name===o.to.name)return
+    if(pointKey(form.from)===pointKey(o.to))return
    }
    submit(form,false,true,track)
  }
  useEffect(()=>{
   let w=new Worker('/planner.js',{type:'module'});worker.current=w
-  H(read('history'));F(read('favorites'))
-  const fail=()=>{B(false);E('Nie udało się otworzyć rozkładów. Odśwież stronę, aby spróbować ponownie.')}
+  O(initial());H(read('history'));F(read('favorites'))
+  const fail=()=>{clearPending();B(false);if(qref.current?.append){note('Nie udało się dodać odjazdów. Spróbuj ponownie.');R(prev=>prev?{...prev,retry:true}:null);return}E('Nie udało się otworzyć rozkładów. Odśwież stronę, aby spróbować ponownie.')}
   w.onerror=fail
   w.onmessage=({data:d})=>{
     if(d.type==='ready'){
       S(d.stops);Stats(d.stats)
       if(!loaded.current){
        loaded.current=true
-       const f={...initial(),from:d.stops.find(s=>s.name==='Gdańsk Główny'),to:d.stops.find(s=>s.name==='Gdynia Główna')}
-       submit(f)
+       B(false)
        w.postMessage({type:'live'})
       }else check.current=true
     }
@@ -80,24 +132,36 @@ export default function App(){
     if(d.type==='updated'){
       Stats(d.stats);U('')
       if(d.force)note(d.stats.some(x=>x.error)?'Nie wszystkie źródła odpowiedziały. Sprawdź daty ważności.':'Rozkłady sprawdzone.')
-      if(check.current&&qref.current){check.current=false;submit(qref.current.form,false,true)}
+      if(check.current&&qref.current&&!pagePending.current){check.current=false;submit(current.current.o,false,true)}
     }
     if(d.type==='rt'){P(d.vehicles);RT(d.status);if(d.done)monitorFresh()}
     if(d.type==='alerts')A(d.alerts)
     if(d.type==='failed'&&(!d.id||d.id===seq.current))fail()
     if(d.type==='results'&&d.id===seq.current){
-      const {form,keep,quiet,monitor}=qref.current,old=current.current
+      const {form,keep,quiet,monitor,append,after}=qref.current,old=current.current
       B(false)
+      if(append){
+         R(prev=>prev?{...addPage(prev,d),retry:false}:null)
+         clearPending()
+         return
+      }
       if(monitor&&old.track&&old.res?.list[old.idx]){
        const previous=old.res.list[old.idx],updated=d.list.find(x=>similar(x,previous))
-       if(!updated||updated.arr!==previous.arr||d.list[0]?.arr<previous.arr){
-         Alt({data:d,form,invalid:!updated});return
+       if(!updated||updated.arr!==previous.arr||d.list.some(x=>x.arr<previous.arr&&x.dt>=previous.dt)){
+         Alt({data:makePage(d),form,invalid:!updated});return
        }
       }
-      const selected=quiet&&old.res?.list[old.idx]?d.list.findIndex(x=>similar(x,old.res.list[old.idx])):0
-      I(Math.max(0,selected));R(d)
-      if(!d.list.length)D(false)
-      if(keep&&!quiet)setTimeout(()=>{if(section.current&&panel.current)panel.current.scrollTo({top:section.current.offsetTop-12,behavior:'smooth'})},80)
+      const result=quiet&&old.res?updatePage(old.res,d,after):makePage(d)
+      const selected=quiet&&old.res?.list[old.idx]?result.list.findIndex(x=>similar(x,old.res.list[old.idx])):result.list.findIndex(x=>x.recommended)
+      I(Math.max(0,selected));R(result)
+      if(old.details&&selected<0){D(false);T(false);note('Rozkład się zmienił. Wybierz połączenie jeszcze raz.')}
+      if(!result.list.length)D(false)
+      if(keep&&!quiet)requestAnimationFrame(()=>{
+        if(section.current&&panel.current){
+          const phone=window.matchMedia('(max-width: 800px)').matches
+          panel.current.scrollTo({top:phone?0:section.current.offsetTop-12,behavior:phone?'instant':'smooth'})
+        }
+      })
     }
   }
   const timer=setInterval(()=>{
@@ -131,22 +195,33 @@ export default function App(){
  const isMove=o.mode==='move',isFast=o.mode==='fast'
  const countOff=o.off.length+o.personal.length
  const missing=stats.filter(s=>res&&!res.active.includes(s.src)&&!o.off.includes(s.src))
- function pick(k,p){if(k)change({[k]:p});Request(null);Mobile(false)}
+ function pick(k,p){
+   if(k&&p){
+     Pin(null);change({[k]:p})
+     note((k==='from'?'Start · ':'Cel · ')+p.name)
+   }
+   Request(null);Expand(false)
+ }
  function setTrack(b){T(b);Alt(null);if(b){worker.current.postMessage({type:'live',force:true});note(o.date===date.date?'Śledzenie działa, gdy karta jest otwarta.':'Sprawdzanie połączenia rozpocznie się w dniu podróży.')}}
- return <main>
-  <header><button className="brand" onClick={()=>{Mobile(false);D(false);panel.current?.scrollTo(0,0)}} aria-label="JAKNIE – planer"><img src="/favicon.svg" alt="" width="43" height="43"/><span>JAKNIE</span></button>
+ return <main className={'view-'+view+(expanded?' fullMap':'')}>
+  <header><button className="brand" onClick={edit} aria-label="JAKNIE – planer"><img src="/favicon.svg" alt="" width="43" height="43"/><span>JAKNIE</span></button>
    <div className="region"><MapPin size={18}/>Trójmiasto i okolice</div>
    <nav><button aria-label="Ulubione" onClick={()=>M('favorites')}><Heart size={20}/><span>Ulubione</span></button><button aria-label="Historia" onClick={()=>M('history')}><History size={21}/><span>Historia</span></button><i/><button className="data" onClick={()=>M('data')} aria-label="Rozkłady i dane na żywo" title="Rozkłady i dane na żywo"><Database size={19}/><span>Rozkłady</span>{alerts.length>0&&<b>{alerts.length}</b>}</button><button className="help" onClick={()=>M('help')} aria-label="Pomoc"><CircleHelp size={22}/></button></nav>
   </header>
   <div className="workspace">
-   <aside ref={panel} className={mobile?'hideOnPhone':''}>
-    {details&&r?<div className="detailWrap"><div className="between back"><button onClick={()=>D(false)}><ArrowLeft size={18}/>Wszystkie trasy</button><button aria-label="Zamknij szczegóły" onClick={()=>D(false)}><X size={20}/></button></div><h2>Szczegóły podróży</h2>
-    <Itinerary r={r} o={prepare(o)} track={track} setTrack={setTrack} onFocus={p=>{Focus({...p});if(window.innerWidth<=800)Mobile(true)}} save={setFav} fav={fav}/></div>:
+   <aside ref={panel}>
+    {details&&r?<div className="detailWrap"><div className="between back"><button onClick={backToList}><ArrowLeft size={18}/>Wszystkie trasy</button><button aria-label="Zamknij szczegóły" onClick={backToList}><X size={20}/></button></div><h2>Szczegóły podróży</h2>
+    <Itinerary r={r} o={prepare(o)} track={track} setTrack={setTrack} onFocus={p=>Focus({...p})} save={setFav} fav={fav}/></div>:
     <>
-     <div className="plan">
+     {res&&<div className="phoneJourney">
+        <button onClick={edit} aria-label="Zmień wyszukiwanie"><ArrowLeft size={22}/></button>
+        <button onClick={edit} className="journeyEdit"><b>{o.from?.name} – {o.to?.name}</b><small>{day(o.date)} · od {at(o.start)} · {labels[modes.indexOf(o.mode)]}</small></button>
+        <button onClick={()=>M('filters')} aria-label="Filtry"><SlidersHorizontal size={21}/></button>
+      </div>}
+      <div className="plan">
       <ModeSelect mode={o.mode} set={mode=>{if(mode!==o.mode)change({...defaults(mode),off:o.off,personal:o.personal,deadline:false})}} help={()=>M('help')}/>
       <div className="places">
-        {['from','to'].map(k=><Field key={k} which={k} value={o[k]} stops={stops} set={p=>change({[k]:p})} locate={()=>locate(k)} pick={()=>{Request(k);Mobile(true)}}/>)}
+        {['from','to'].map(k=><Field key={k} which={k} value={o[k]} stops={stops} history={history} set={p=>change({[k]:p})} locate={()=>locate(k)} pick={()=>{if(pin)pick(k,pin);else{Msg('');Request(k);Expand(false)}}}/>)}
         <button aria-label="Zamień miejsca" title="Zamień miejsca" className="swap" onClick={()=>change({from:o.to,to:o.from})}><ArrowUpDown size={20} strokeWidth={2.25}/></button>
       </div>
       <div className="when">
@@ -155,34 +230,41 @@ export default function App(){
       </div>
       <Strategy o={o} change={change}/>
       {isFast&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>Zdążę czy nie? {o.deadline?'Do '+at(o.end):'Podaj godzinę przyjazdu'}</button>}
-      <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{busy?'Szukam tras…':'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
+      <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
+      {!res&&!error&&<p className="wink">{o.mode==='bad'?['','Trochę naokoło. Tak dla sportu.','Po co prosto, skoro można z przesiadką?','Cel ten sam. Tylko dzień jakby krótszy.','Pożegnaj się z wolnym popołudniem.'][o.level]:o.mode==='fast'?'Budzik przegrał? Jeszcze jest szansa.':'Bilet okresowy sam się nie wykorzysta.'}</p>}
      </div>
      {error&&<div className="empty">{error}<button onClick={()=>location.reload()}>Odśwież</button></div>}
      {res&&<div ref={section} className="results">
       <div className="between"><h2>{res.list.length?'Propozycje tras':'Brak połączeń'}{res.list.length>0&&<span>{res.list.length}</span>}</h2><button className="save" onClick={setFav} title="Zapisz w ulubionych"><Heart size={19} fill={fav?'currentColor':'none'}/>{fav?'Zapisano':'Zapisz'}</button></div>
       {missing.length>0&&<button className="alert" onClick={()=>M('data')}><TriangleAlert size={18}/>Brak rozkładu na ten dzień · {missing.map(x=>sources[x.src]).join(', ')}</button>}
       {res.roadFailed&&<p className="note">Część tras drogowych jest niedostępna.</p>}
-      {res.list.map((x,i)=><Result key={i} r={x} o={prepare(o)} selected={idx===i} select={()=>{I(i);T(false);Alt(null)}} open={()=>{I(i);T(false);D(true);panel.current.scrollTo(0,0)}}/>)}
-      {!r&&<div className="empty"><Route size={36}/><b>Nic nie pasuje do tych ustawień.</b><p>Spróbuj zmienić czas podróży lub wybrać więcej przewoźników.</p><button onClick={()=>M('filters')}>Zmień filtry</button></div>}
+      {res.list.map((x,i)=><Result key={x.uid} r={x} o={prepare(o)} selected={idx===i} open={()=>showDetail(i)}/>)}
+      {r&&<div ref={sentinel} className="later" aria-live="polite">
+       {res.next!=null?<button disabled={loadingMore} onClick={more}>{loadingMore?<LoaderCircle className="spin" size={19}/>:<ChevronDown size={19}/>}{loadingMore?'Szukam późniejszych odjazdów…':res.retry?'Spróbuj ponownie':'Pokaż późniejsze połączenia'}</button>:
+        <span>To już wszystkie znalezione trasy w tym przedziale.</span>}
+      </div>}
+      {!r&&<div className="empty"><Route size={36}/><b>{o.mode==='bad'?'Nawet naokoło się nie da.':o.mode==='move'?'W tym oknie czasowym jest za ciasno.':'Nie znaleźliśmy pasującego kursu.'}</b><p>Spróbuj zmienić czas podróży lub wybrać więcej przewoźników.</p><button onClick={()=>M('filters')}>Zmień filtry</button></div>}
       <button className="sourceFoot" onClick={()=>M('data')}><Info size={16}/>Dane, aktualność i ograniczenia</button>
      </div>}
      {!res&&!busy&&!error&&<div className="tip"><SymbolMode i={modes.indexOf(o.mode)}/><div><b>{titles[modes.indexOf(o.mode)]}</b><p>{hints[modes.indexOf(o.mode)]}</p></div></div>}
     </>}
    </aside>
-   <CityMap route={r} from={o.from} to={o.to} positions={positions} rt={rt} mobileMap={mobile} show={show} onToggle={()=>{Show(!show);if(!show)worker.current.postMessage({type:'live',force:true})}} onPick={pick} request={request} focus={focus} locate={()=>locate()}/>
-   <button className="mobileToggle shadow" onClick={()=>{Mobile(!mobile);Request(null)}}>{mobile?<List size={18}/>:<MapIcon size={18}/>}{mobile?'Planer':'Mapa'}</button>
-   {alt&&<div className="alternative shadow"><b>{alt.invalid?'Sprawdź zmieniony plan':'Zmiana czasu przejazdu'}</b><p>{alt.data.list[0]?'Nowa propozycja od '+alt.form.from.name+' · przyjazd '+at(alt.data.list[0].arr):'Nie znaleziono alternatyw.'}</p><button onClick={()=>{O(alt.form);R(alt.data);I(0);D(false);T(false);Alt(null);Mobile(false)}}>Zobacz wyniki</button><button onClick={()=>Alt(null)}>Zamknij</button></div>}
+   <CityMap route={r} from={o.from} to={o.to} stops={stops} positions={positions} rt={rt} view={view} expanded={expanded}
+      onExpand={()=>Expand(!expanded)} onBack={backToList} show={show}
+      onToggle={()=>{Show(!show);if(!show)worker.current.postMessage({type:'live',force:true})}}
+      pin={pin} pinSet={Pin} onPick={pick} request={request} focus={focus} locate={which=>locate(which)}/>
+   {alt&&<div className="alternative shadow"><b>{alt.invalid?'Sprawdź zmieniony plan':'Zmiana czasu przejazdu'}</b><p>{alt.data.list[0]?'Nowa propozycja od '+alt.form.from.name+' · przyjazd '+at(alt.data.list[0].arr):'Nie znaleziono alternatyw.'}</p><button onClick={()=>{O(alt.form);R(alt.data);I(0);D(false);T(false);Alt(null);Expand(false)}}>Zobacz wyniki</button><button onClick={()=>Alt(null)}>Zamknij</button></div>}
   </div>
   {msg&&<div role="status" className="toast">{msg}</div>}
   {modal==='time'&&<TimeSheet o={o} now={date.start} today={date.date} close={close} apply={v=>{change(v);close()}}/>}
-  {modal==='filters'&&<Filters o={o} defaults={defaults(o.mode)} apply={v=>{change(v);close()}} close={close}/>}
+  {modal==='filters'&&<Filters o={o} defaults={defaults(o.mode)} apply={v=>{if(res&&window.matchMedia('(max-width: 800px)').matches)submit(v,true);else change(v);close()}} close={close}/>}
   {['history','favorites'].includes(modal)&&<Sheet title={modal==='history'?'Historia wyszukiwań':'Ulubione trasy'} close={close}>
-   {(modal==='history'?history:favs).map((s,i)=><div className="saved" key={i}><button onClick={()=>{close();Mobile(false);submit({...s,date:s.date<date.date?date.date:s.date},true)}}><b>{s.from.name} – {s.to.name}</b><small>{labels[modes.indexOf(s.mode)]} · {day(s.date)} · {at(s.start)}</small></button><button aria-label="Usuń" onClick={()=>{const a=(modal==='history'?history:favs).filter((_,j)=>i!==j);save(modal,a);(modal==='history'?H:F)(a)}}><Trash2 size={18}/></button></div>)}
-   {!(modal==='history'?history:favs).length&&<div className="empty"><Heart size={30}/><p>{modal==='history'?'Tutaj pojawią się ostatnie wyszukiwania.':'Przy propozycjach tras wybierz „Zapisz”, by wrócić tu do swoich ustawień.'}</p></div>}
+   {(modal==='history'?history:favs).map((s,i)=><div className="saved" key={i}><button onClick={()=>{close();Expand(false);submit({...s,date:s.date<date.date?date.date:s.date},true)}}><b>{s.from.name} – {s.to.name}</b><small>{labels[modes.indexOf(s.mode)]} · {day(s.date)} · {at(s.start)}</small></button><button aria-label="Usuń" onClick={()=>{const a=(modal==='history'?history:favs).filter((_,j)=>i!==j);save(modal,a);(modal==='history'?H:F)(a)}}><Trash2 size={18}/></button></div>)}
+   {!(modal==='history'?history:favs).length&&<div className="empty"><Heart size={30}/><p>{modal==='history'?'Tu trafią Twoje podróże. Nawet te, które skończyły się na kanapie.':'Przy propozycjach tras wybierz „Zapisz”, by wrócić tu do swoich ustawień.'}</p></div>}
    <p className="note">Zapis tylko w tej przeglądarce. Po wybraniu trasy z przeszłości sprawdzimy te same godziny na dzisiaj.</p>
   </Sheet>}
   {modal==='help'&&<Sheet title="Podróżuj, jak Ci się nie śniło." close={close}>{modes.map((k,i)=><div key={k} className="tip"><SymbolMode i={i}/><div><b>{titles[i]}</b><p>{hints[i]}</p></div></div>)}
-   <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Kliknij trasę, aby wyświetlić ją na mapie.</p><p>Planer przeszukuje ograniczoną liczbę wariantów. Przesiadki na tej samej stacji mają co najmniej 2 minuty na tym samym peronie lub 5½ minuty przy zmianie peronu. Na dojście do innego przystanku doliczamy czas pieszy i bufor.</p>
+   <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Przewiń listę do końca, aby sprawdzić późniejsze odjazdy.</p><p>Planer przeszukuje ograniczoną liczbę wariantów. Przesiadki na tej samej stacji mają co najmniej 2 minuty na tym samym peronie lub 5½ minuty przy zmianie peronu. Na dojście do innego przystanku doliczamy czas pieszy i bufor.</p>
    <p className="note">Wyszukiwanie adresów korzysta z Photon (OpenStreetMap), któremu przekazywany jest wpisany tekst. Szacowane czasy przejścia nie uwzględniają wszystkich przeszkód terenowych.</p>
    <button className="textbtn" onClick={()=>M('data')}>Sprawdź źródła danych</button></Sheet>}
   {modal==='data'&&<Sheet title="Rozkłady i dane na żywo" close={close} footer={<button className="primary" disabled={!!update} onClick={()=>{U('rail');worker.current.postMessage({type:'refresh',force:true});worker.current.postMessage({type:'live',force:true})}}><RefreshCw size={18} className={update?'spin':''}/>{update?'Sprawdzam · '+sources[update]:'Sprawdź aktualizacje'}</button>}>

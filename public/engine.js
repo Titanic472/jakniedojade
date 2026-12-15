@@ -145,7 +145,11 @@ function output(r,o){
    const {i,j,run,link,dt,arr,buffer,spare}=a,{t}=run
    const stops=segments(run,i,j)
    legs.unshift({kind:t.kind,op:t.op,line:t.line,head:t.head,num:run.num,fast:t.fast,trip:run.trip,serviceDate:run.date,live:!!run.rt&&(!!run.rt.delay||Object.values(run.rt.stops).some(u=>u.d!=null||u.a!=null)),stops,from:stops[0],to:stops.at(-1),dt,arr,plan:run.start+t.d[i],path:sliceShape(t,i,j),buffer,spare})
-   if(link.seconds)legs.unshift({...link,dt:a.prev.arr,arr:a.prev.arr+link.seconds})
+   if(link.seconds){
+     // A later train may be reached by leaving home later, including a walk to the station.
+     const depart=a.prev.run?a.prev.arr:dt-link.seconds
+     legs.unshift({...link,dt:depart,arr:depart+link.seconds})
+   }
  }
  if(r.end.seconds)legs.push({...r.end,dt:r.tail.arr,arr:r.arr})
  const name=o.mode==='bad'?(r.reverse>3000?'Krok w tył, dwa w bok':r.wait>2700?'Zwiedzanie wiat':r.kinds.size>2?'Wszystko, co jeździ':'Przez pół Pomorza'):o.mode==='move'?Math.round(100*r.moving/(o.end-o.start))+'% czasu w ruchu':r.tight?'Na styk':r.penalty>4?'Z przesiadką':'Z zapasem'
@@ -160,7 +164,7 @@ function output(r,o){
  }
  const score=Math.max(1,Math.min(100,Math.round(12+r.total/360+r.changes*6+r.wait/270+r.reverse/470+(r.km-r.direct)*.45)))
  const explain=r.wait>r.moving?'Więcej stania niż jazdy. Ławka na przystanku zdąży Cię polubić.':r.reverse>3000?'Najpierw oddalisz się od celu o '+(r.reverse/1000).toFixed(1).replace('.',',')+' km. W końcu po co jechać od razu w dobrą stronę?':r.changes>=3?'Prawie każda przesiadka to okazja, by poznać nową wiatę.':r.changes?'Prosta droga? To byłoby zbyt łatwe.':'Nawet nam trudno było to zepsuć. Sprawdź inne godziny lub poluzuj filtry.'
- return {legs,name,risk,score,explain,total:r.total,moving:r.moving,wait:r.wait,walk:r.walk,changes:r.changes,arr:r.arr,dt:legs[0]?.dt??o.start,km:metres/1000,live:legs.some(l=>l.live),penalty:r.penalty}
+ return {legs,name,risk,score,explain,uid:r.uid,firstRun:r.firstRun,requested:o.start,total:r.total,moving:r.moving,wait:r.wait,walk:r.walk,changes:r.changes,arr:r.arr,dt:legs[0]?.dt??o.start,km:metres/1000,live:legs.some(l=>l.live),penalty:r.penalty}
 }
 function hasRun(s,id){for(;s?.run;s=s.prev)if(s.run.id===id)return true;return false}
 function edge(a,b){return a.group<b.group?a.group+'|'+b.group:b.group+'|'+a.group}
@@ -187,29 +191,41 @@ function repeats(s,t,i,j){
  }
  return false
 }
-export function search(net,o,live={}){
+export const PAGE_SIZE=12
+const runKey=run=>run.t.src+'@'+run.date+'@'+run.trip
+export function search(net,query,live={}){
+ const after=query.after??-1, more=after>=0, exclude=new Set(query.exclude||[])
+ // All times stay in seconds relative to the original service date, including 24:xx services.
+ const o=more&&query.mode==='fast'?{...query,start:Math.max(query.start,after+1)}:query
+ const dayLimit=query.start+86400
  const fast=o.mode==='fast',move=o.mode==='move',bad=o.mode==='bad',noRepeat=o.noRepeat||move&&o.profile==='unique'
- const horizon=Math.min(o.start+(o.maxTime||1440)*60,move?o.end:Infinity)
+ const horizon=Math.min(dayLimit,o.start+(o.maxTime||1440)*60,move?o.end:Infinity)
  const {board,active}=bind(net,o,live,horizon)
  const from=o.from,to=o.to,direct=distance(from,to)/1000, finish=access(net,to,true,o)
  const dist=net.stops.map(s=>distance(s,to)), maxWalk=o.walk*60, delayLimit=o.maxWait?o.maxWait*60:Infinity
  const init={arr:o.start,step:0,walk:0,reverse:0,metres:0,moving:0,tight:0,penalty:0,hops:0}
- let states=[init],found=[],first=access(net,from,false,o),best=Infinity
+ let states=[init],found=[],directFound=[],first=access(net,from,false,o),best=Infinity
  function complete(tail,end){
    const arr=tail.arr+end.seconds,total=arr-o.start,walk=tail.walk+(end.kind==='walk'?end.seconds:0),changes=Math.max(0,tail.step-1)
    if(arr>horizon||walk>maxWalk||total<o.minTime*60||changes<o.minChanges||!total)return
    if(o.maxKm&&(tail.metres+end.metres)>o.maxKm*1000)return
-   let lines=new Set(),ops=new Set(),kinds=new Set(),towns=new Set(),key=[]
+   let lines=new Set(),ops=new Set(),kinds=new Set(),towns=new Set(),key=[],runs=[],departure=o.start
    for(let p=tail;p.run;p=p.prev){
      const t=p.run.t
      lines.add(t.op+t.line);ops.add(t.op);kinds.add(t.kind)
      key.push(t.op+t.line)
+     runs.push(runKey(p.run))
+     departure=p.dt-p.link.seconds
      for(let i=p.i;i<=p.j;i++)towns.add(t.nodes[i].town)
    }
    towns.delete('')
-   const r={tail,end,total,walk,arr,changes,moving:tail.moving+end.seconds,wait:total-tail.moving-end.seconds,km:(tail.metres+end.metres)/1000,direct,lines,ops,kinds,towns,key:key.join('/')||end.kind,reverse:tail.reverse,penalty:tail.penalty,tight:tail.tight,hops:tail.hops}
+   const uid=runs.length?runs.reverse().join('|'):'road:'+end.kind
+   if(departure<=after||exclude.has(uid)||more&&!runs.length)return
+   const r={tail,end,uid,departure,firstRun:runs[0],lastRun:runs.at(-1),total,walk,arr,changes,moving:tail.moving+end.seconds,wait:total-tail.moving-end.seconds,km:(tail.metres+end.metres)/1000,direct,lines,ops,kinds,towns,key:key.join('/')||end.kind,reverse:tail.reverse,penalty:tail.penalty,tight:tail.tight,hops:tail.hops}
    r.score=durationScore(r,o)
-   found.push(r);best=Math.min(best,arr)
+   if(fast&&!changes)directFound.push(r)
+   else found.push(r)
+   best=Math.min(best,arr)
    if(found.length>4500){found.sort((a,b)=>b.score-a.score);found=found.slice(0,1000)}
  }
  for(const e of o.individual||[])complete(init,e)
@@ -238,10 +254,11 @@ export function search(net,o,live={}){
     const walk=s.walk+(link.kind==='walk'?link.seconds:0)
     if(walk>maxWalk)continue
     const queue=board[id],ready=s.arr+link.seconds,used=new Map()
+    const firstAt=depth?ready:Math.max(ready,after+1+link.seconds)
     const maxWait=Math.min(delayLimit, fast?horizon-o.start:Math.max(o.minTime*60,move?5400:[0,2700,4500,7200,14400][o.level]))
-    for(let k=lowerBound(queue,ready);k<queue.length;k++){
+    for(let k=lowerBound(queue,firstAt);k<queue.length;k++){
      const {run,i,dt}=queue[k],t=run.t
-     if(dt-ready>maxWait||fast&&dt>best+3600)break
+     if(dt-ready>maxWait||fast&&depth&&dt>best+3600)break
      if(depth&&s.run.id===run.id)continue
      const buffer=!depth?0:station(net.stops[id])&&station(net.stops[s.pos])?
        (id===s.pos&&s.run.t.platform[s.j]&&s.run.t.platform[s.j]===t.platform[i]?120:id===s.pos?330:390):
@@ -251,11 +268,17 @@ export function search(net,o,live={}){
      if(depth&&s.run.t.op===t.op&&s.run.t.line===t.line&&s.run.t.head===t.head)continue
      const line=t.op+t.line+t.head+t.nodes.at(-1).id
      const prev=used.get(line)
-     if(prev!==undefined&&(fast||move||dt-prev<Math.max(1000,maxWait*.43)))continue
-     if(depth&&hasRun(s,run.id))continue
-     used.set(line,dt)
+     if(depth){
+       if(prev!==undefined&&(fast||move||dt-prev<Math.max(1000,maxWait*.43)))continue
+       if(hasRun(s,run.id))continue
+       used.set(line,dt)
+     }else{
+       // Do not collapse distinct departures of one route into a single result.
+       if((prev||0)>=PAGE_SIZE+1)continue
+       used.set(line,(prev||0)+1)
+     }
      const take=run.id*1024+i
-     const quality=fast?s.penalty*90+walk:move?-s.moving+dt-s.arr:-s.metres/20+s.moving*.03
+     const quality=fast?s.penalty*90+walk+Math.max(0,dt-ready)*.1:move?-s.moving+dt-s.arr:-s.metres/20+s.moving*.03
      if(seen.has(take)&&seen.get(take)<=quality)continue
      seen.set(take,quality)
      const historical=depth&&!s.run.rt?Math.min(1200,o.means?.[s.run.t.src+s.run.trip]||0):0
@@ -301,14 +324,33 @@ export function search(net,o,live={}){
   states=selected.concat(backup).slice(0,width)
   if(fast&&depth>3&&best<Infinity&&states.every(a=>a.arr>=best))break
  }
- found.sort((a,b)=>b.score-a.score||a.arr-b.arr)
- const list=[],signatures=new Set()
+ found=found.concat(directFound)
+ found.sort((a,b)=>b.score-a.score||a.arr-b.arr||a.walk-b.walk||b.departure-a.departure)
+ const candidates=[],signatures=new Set(),origins=new Set(),terminals=new Set()
  for(const r of found){
-   if(signatures.has(r.key))continue
-   const shown=output(r,o)
-   if(o.maxKm&&shown.km>o.maxKm)continue
-   signatures.add(r.key);list.push(shown)
-   if(list.length===5)break
+   if(signatures.has(r.uid))continue
+   if(fast&&r.changes&&candidates.some(v=>v.departure>=r.departure&&v.arr<=r.arr&&v.changes<r.changes&&v.penalty<=r.penalty&&v.walk<=r.walk+180))continue
+   if(fast&&r.firstRun&&(origins.has(r.firstRun)||terminals.has(r.lastRun)))continue
+   if(o.maxKm&&output(r,o).km>o.maxKm)continue
+   signatures.add(r.uid)
+   origins.add(r.firstRun);terminals.add(r.lastRun)
+   candidates.push(r)
  }
- return {list,active}
+ // Time-ordered pages for regular travel. The two playful modes keep their own ranking.
+ const bestUid=candidates[0]?.uid
+ if(fast)candidates.sort((a,b)=>a.departure-b.departure||b.score-a.score)
+ let batch=candidates.slice(0,PAGE_SIZE)
+ if(fast&&batch.length){
+   const bestIndex=candidates.findIndex(a=>a.uid===bestUid)
+   let size=Math.max(PAGE_SIZE,bestIndex+1)
+   while(size<candidates.length&&Math.floor(candidates[size].departure/60)===Math.floor(candidates[size-1].departure/60))size++
+   batch=candidates.slice(0,size)
+ }
+ const list=batch.map(r=>({...output(r,o),recommended:r.uid===bestUid&&!more}))
+ const last=batch.length?Math.max(...batch.map(r=>r.departure)):-1
+ const next=last>=0&&last<dayLimit-1&&[...first].some(([id,link])=>{
+   const queue=board[id], index=lowerBound(queue,last+1+link.seconds)
+   return index<queue.length&&queue[index].dt<=Math.min(horizon,move?o.end:Infinity)
+ })?last:null
+ return {list,active,next}
 }

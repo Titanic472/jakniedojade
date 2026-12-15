@@ -98,7 +98,8 @@ aside{position:relative;flex:0 0 clamp(427px,33.5vw,494px);min-width:0;backgroun
 .results h2 span{background:#f0f1f3;border-radius:8px;font-size:.85rem;padding:3px 8px;color:#5f626d}
 .save,.sourceFoot{font-size:.9rem;gap:7px}
 .sourceFoot{color:var(--dim);width:100%;padding-block:26px}
-.result{cursor:pointer;padding:16px 17px 13px;border:1.4px solid #e0e1e6;border-radius:17px;margin-top:14px;display:grid;gap:12px;letter-spacing:-.02em}
+.result{width:100%;text-align:left;justify-content:stretch;align-items:stretch;grid-template-columns:minmax(0,1fr);color:var(--ink);cursor:pointer;padding:16px 17px 13px;border:1.4px solid #e0e1e6;border-radius:17px;margin-top:14px;display:grid;gap:12px;letter-spacing:-.02em}
+.result:hover{color:var(--ink)}
 .result.chosen{box-shadow:0 0 0 1px #1e1e22;border-color:#1e1e22}
 .result:hover:not(.chosen){border-color:#93939f}
 .times{font-size:1.25rem;font-weight:800;letter-spacing:-.045em;line-height:1.3}
@@ -115,7 +116,7 @@ sup{font-size:.8rem}
 .mark{display:inline-flex;background:#f4f0ff;color:#5631be;border-radius:7px;padding:4px 8px;font-size:.82rem;font-weight:770}
 .mark.bad,.quip.bad{background:#fff5c3;color:#4f4000}
 .mark.fast,.quip.fast,.verdict{background:#e3f7ef;color:#07523e}
-.detailsBtn{font-size:.89rem;padding:4px 0}
+.detailsBtn{font-weight:780;font-size:.89rem;padding:4px 0}
 .mapbox{flex:1;position:relative;background:#e8e8e5;overflow:hidden;isolation:isolate}
 .leaf{position:absolute;inset:0;z-index:0;font:inherit;background:#e9e9e5}
 .mapbox .leaflet-container{font-family:Manrope,system-ui,sans-serif;background:#f0eee8;cursor:crosshair}
@@ -158,11 +159,11 @@ sup{font-size:.8rem}
 .pick>div button{margin-left:auto}
 .pick section{margin-top:14px}
 .pick section button,.alternative button{background:#f0f0f4;padding:10px;font-size:.92rem;border-radius:9px;flex:1}
-.pick section button:last-child{background:var(--main)}
+
 .alternative{z-index:9;max-width:92vw;position:fixed;bottom:30px}
 .alternative p{font-size:.9rem;margin:10px 0}
 .alternative button{margin-right:5px}
-.mobileToggle{display:none}
+.mapBack,.expandMap,.phoneJourney{display:none}
 dialog{width:min(490px,94vw);max-height:92dvh;border:0;padding:0;border-radius:22px;box-shadow:0 25px 100px #0e0e1e33;color:var(--ink);background:#fff;overflow:hidden}
 dialog::backdrop{background:#1213215e;backdrop-filter:blur(3px)}
 .dialogBody{display:flex;flex-direction:column;max-height:90dvh}
@@ -250,16 +251,8 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
  nav button{width:32px;height:40px}
  nav button span,nav i{display:none}
  nav b{position:absolute;margin-left:20px;top:10px}
- .workspace{display:block}
  aside{width:100%;height:100%;padding-bottom:54px}
  .plan,.results,.detailWrap{max-width:560px;margin:0 auto}
- aside.hideOnPhone{display:none}
- .mapbox{position:absolute;inset:0;visibility:hidden}
- .mapbox.mobileMap{visibility:visible}
- .mobileToggle{display:flex;position:absolute;z-index:5;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:24px;padding:12px 20px;font-size:.93rem}
- .mobileToggle:hover{color:white}
- .mobileToggle:active{transform:translateX(-50%)}
- .pick{bottom:84px;left:15px;width:calc(100% - 90px);transform:none}
  .mapctrl{bottom:32px}
  .maptools{left:14px;top:14px}
  .toast{bottom:78px}
@@ -299,3 +292,135 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .firstPlatform{display:flex;align-items:center;gap:6px;font-size:.84rem;font-weight:690}
+.wink{text-align:center;color:#575c65;font-size:.895rem;margin-top:13px;font-weight:630}
+.later{display:grid;place-items:center;margin-top:20px;min-height:52px;color:var(--dim);font-size:.92rem;text-align:center}
+.later button{height:52px;width:100%;border-radius:13px;background:var(--soft);color:var(--ink);font-weight:760}
+.later button:not(:disabled):hover{background:#ebebef}
+.firstPlatform{font-size:.86rem;line-height:1.55}
+.mark{min-width:0;line-height:1.5}
+.detailsBtn{flex-shrink:0}
+.pickPrompt{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 18px;position:absolute;left:50%;top:23px;transform:translateX(-50%);z-index:3;max-width:calc(100% - 24px);width:max-content;border-radius:17px;background:#fff}
+.pickPrompt div{display:grid;gap:3px}
+.pickPrompt svg:first-child{color:var(--ink)}
+.pickPrompt button,.pick>div button{width:44px;height:44px;background:var(--soft);border-radius:50%;flex:none}
+.pick{width:min(418px,calc(100% - 34px));z-index:2;padding:14px 18px 18px}
+.pick>div span{font-size:.96rem;overflow-wrap:anywhere}
+.pick section{margin-top:12px}
+.pick section button{min-height:54px;padding:10px 6px;border-radius:13px;background:#1a1b20;color:white;font-size:1rem}
+.pick section button:last-child{background:var(--main);color:var(--ink)}
+.pick section b{width:24px;height:24px;flex-shrink:0;display:grid;place-items:center;border-radius:50%;font-size:.84rem;background:#fff;color:var(--ink)}
+.pick section button:last-child b{background:#1b1b20;color:white}
+.isPicking .maptools,.isPicking .maplayers{display:none}
+.view-detail .leaflet-container{cursor:grab}
+.view-detail .mapctrl>.square:nth-child(2){display:none}
+.verdict{display:block}
+.suggest .chooseRow button{min-height:46px;font-weight:770}
+.suggest>small{font-size:.79rem;letter-spacing:.03em;font-weight:760;color:#616472;margin:3px 0}
+.suggest>button{min-height:50px}
+.view-pick .places{position:relative}
+@media(max-width:800px){
+ .view-pick>header,.view-detail>header,.view-list>header,.fullMap>header{display:none}
+ .view-pick,.view-detail,.view-list,.fullMap{--head:0px}
+ header{height:58px}
+ :root{--head:58px}
+ nav{gap:0}
+ nav button{width:40px;height:44px}
+ .view-form:not(.fullMap) .workspace{overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
+ .view-form aside{flex:0 0 auto;overflow:visible;height:auto;padding-bottom:0;box-shadow:none;background:white}
+ .view-form .plan{display:flex;flex-direction:column;padding:15px var(--pad) 14px}
+ .view-form .titleRow,.view-form aside>.tip{display:none}
+ .view-form .places{order:-2}
+ .view-form .when{order:-1}
+ .view-form .modes{margin:14px 0 0}
+ .view-form .modes button{min-height:70px}
+ .view-form .strategy{margin-top:14px}
+ .view-form .profile{min-height:40px}
+ .view-form .submit{margin-top:11px}
+ .view-form .wink{font-size:.87rem;margin-top:11px}
+ .view-form .field{height:52px;padding-left:13px;padding-right:46px}
+ .view-form .field:focus-within{z-index:11}
+ .view-form .origin:after{left:23px;top:40px;height:29px}
+ .view-form .swap{height:44px;width:44px;margin-top:-22px;right:6px}
+ .view-form .clear{width:36px;height:42px}
+ .view-form .field input{font-size:1rem}
+ .view-form .when button{height:46px}
+ .view-form .suggest{max-height:min(410px,calc(100dvh - 210px));min-height:162px}
+ .view-form .suggest>button{padding:10px;min-height:54px}
+ .view-form .chooseRow{position:sticky;top:-8px;background:#fff;z-index:1;padding-top:5px}
+ .view-form .chooseRow button{font-size:.92rem;min-height:48px}
+ .view-form .chooseRow button:last-child{background:#fff0a7}
+ .view-form .mapbox{flex:1 0 255px;position:relative;min-height:255px}
+ .view-form .maplayers,.view-form:not(.fullMap) .mapctrl,.view-form .mapbox.hasPin .maptools,.view-form .mapbox.hasPin .expandMap{display:none}
+ .view-form .hasPin .pick{bottom:18px}
+ .expandMap,.mapBack{display:flex;align-items:center;min-height:46px;position:absolute;top:12px;z-index:2;background:white}
+ .expandMap{right:12px}
+ .mapBack{left:12px;border-radius:14px;padding:0 14px;gap:6px}
+ .pickPrompt{top:calc(12px + env(safe-area-inset-top));width:calc(100% - 24px);padding:11px 11px 11px 16px}
+ .pickPrompt>div{flex:1}
+ .pickPrompt small{font-size:.84rem}
+ .pick{width:min(460px,calc(100% - 24px));bottom:calc(23px + env(safe-area-inset-bottom));padding:10px 14px 14px}
+ .pick section button{min-height:58px;font-size:.96rem}
+ .pick section{gap:8px;margin-top:10px}
+ .pick>div span{font-size:.9rem}
+ .view-pick aside,.fullMap aside{display:none}
+ .view-pick .mapbox,.fullMap .mapbox{flex:1 1 100%;height:100%;border-radius:0}
+ .view-list aside{height:100%;width:100%;flex-basis:100%;padding-bottom:max(18px,env(safe-area-inset-bottom));scroll-padding-top:90px;box-shadow:none}
+ .view-list .plan,.view-list .mapbox{display:none}
+ .phoneJourney{display:flex;align-items:center;position:sticky;top:0;z-index:4;padding:calc(9px + env(safe-area-inset-top)) 10px 9px;min-height:72px;gap:10px;background:white;box-shadow:0 3px 13px #1311270f;border-bottom:1px solid var(--line)}
+ .phoneJourney>button{display:flex;flex-shrink:0;min-width:44px;min-height:46px;border-radius:14px}
+ .phoneJourney>button:first-child,.phoneJourney>button:last-child{background:var(--soft)}
+ .phoneJourney>button.journeyEdit{min-width:0;flex:1;align-items:flex-start;justify-content:center;flex-direction:column;gap:4px;text-align:left;line-height:1.4}
+ .journeyEdit b,.journeyEdit small{overflow:hidden;text-overflow:ellipsis;max-width:100%;white-space:nowrap;display:block}
+ .journeyEdit b{font-size:.96rem}
+ .journeyEdit small{font-size:.81rem}
+ .view-list .results{border-top:none}
+ .view-list .save{min-height:44px}
+ .view-list .result{gap:10px;margin-top:12px}
+ .view-list .result.chosen{border-color:var(--ink)}
+ .view-list .result .bottom{gap:7px}
+ .view-detail .workspace{display:flex;flex-direction:column}
+ .view-detail:not(.fullMap) .mapbox{order:-1;flex:0 0 clamp(210px,37dvh,410px);width:100%;min-height:0}
+ .view-detail:not(.fullMap) aside{flex:1 1 auto;padding-bottom:env(safe-area-inset-bottom);min-height:0;overflow-y:auto;border-radius:21px 21px 0 0;margin-top:-16px;box-shadow:0 -4px 16px #22233314}
+ .view-detail:not(.fullMap) .maptools,.view-detail:not(.fullMap) .mapctrl,.view-detail .maplayers,.view-detail .detailWrap>.back{display:none}
+ .view-detail:not(.fullMap) .attr{bottom:16px}
+ .detailWrap{padding:17px var(--pad) 30px}
+ .detailWrap h2{font-size:1.22rem}
+ .detailWrap .actions button,.detailWrap summary{min-height:45px}
+ .detailWrap summary{padding:10px 0 5px}
+ .place button{min-height:25px}
+ .view-detail .stats{margin-block:13px}
+ .view-detail .quip{margin:11px 0;padding:12px}
+ .fullMap.view-detail .maptools{top:12px;left:auto;right:72px}
+ .fullMap.view-detail .rtstate{display:none}
+ .fullMap.view-detail .liveToggle{font-size:0;gap:2px}
+ .fullMap .mapbox,.view-pick .mapbox{width:100%;min-height:0}
+ .mapctrl{bottom:calc(26px + env(safe-area-inset-bottom));right:12px}
+ .mapctrl .square,.expandMap{width:46px;height:46px}
+ .maptools{top:12px;left:12px}
+ .liveToggle{height:46px;font-size:.86rem;gap:6px;padding:0 12px}
+ .toast{bottom:calc(18px + env(safe-area-inset-bottom));pointer-events:none}
+ .attr{font-size:.725rem}
+ .view-detail .endpoint span{max-width:min(29vw,140px)}
+ .view-detail .endpoint{font-size:.83rem;padding-right:9px;gap:6px}
+ .view-detail .endpoint.flip{padding-left:9px;padding-right:4px}
+ .view-detail .lineTag{font-size:.8rem}
+ .fullMap .mapBack,.fullMap .expandMap{top:calc(12px + env(safe-area-inset-top))}
+}
+@media(max-width:365px){
+ .pick section button{font-size:.91rem;gap:4px}
+ .pick section b{display:none}
+ .field .pointIcon{margin-right:5px}
+ .when button{font-size:.81rem}
+ .when .date{gap:3px}
+ .when .date>svg:last-child{display:none}
+ .view-form .modes button{font-size:.76rem}
+ .view-form .modes{gap:4px}
+ .brand{gap:6px}
+ nav button{width:34px}
+}
+@media(max-height:500px) and (max-width:800px) and (orientation:landscape){
+ .view-detail:not(.fullMap) .workspace{flex-direction:row}
+ .view-detail:not(.fullMap) .mapbox{flex-basis:45%;height:100%}
+ .view-detail:not(.fullMap) aside{width:55%;margin-top:0;border-radius:0}
+ .view-detail:not(.fullMap) .attr{bottom:0}
+}

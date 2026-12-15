@@ -1,10 +1,11 @@
 'use client'
 import React,{useEffect,useRef,useState} from 'react'
-import {Bus, Plus,Minus,LocateFixed,Scan,Layers,TrainFront,MapPin,Footprints, Navigation2,Map as MapIcon, TramFront, X} from 'lucide-react'
+import {Bus, Plus,Minus,LocateFixed,Scan,Layers,MapPin,Maximize2,Minimize2,ArrowLeft,X} from 'lucide-react'
 
+import {mapPoint} from './points'
 const esc=s=>String(s||'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[k])
 export const colors={train:'#6840ed',long:'#d43c79',bus:'#167be8',trolley:'#008777',tram:'#ed6141',walk:'#4c4a59',taxi:'#ac6404',car:'#2467db',scooter:'#0a8262',bike:'#0a8262'}
-const glyph={train:TrainFront,long:TrainFront,tram:TramFront,walk:Footprints}
+
 let loading
 function load(){
  if(!loading)loading=new Promise((resolve,reject)=>{
@@ -75,9 +76,17 @@ function base(L,map,[tiles,places,refs]){
  labels();map.on('moveend zoomend resize',labels)
  return {grid,layer,labels}
 }
-export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show,locate,focus,mobileMap,info,request}){
- const ref=useRef(), m=useRef(), callback=useRef(),[ready,readySet]=useState(false),[pin,pinSet]=useState(null),[street,setStreet]=useState(false),[fault,setFault]=useState(false)
- callback.current=onPick
+export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
+ const ref=useRef(), m=useRef(), callback=useRef(),[ready,readySet]=useState(false),[street,setStreet]=useState(false),[fault,setFault]=useState(false)
+ const choosePoint=latlng=>{
+   const point=mapPoint(latlng,stops)
+   if(request){
+     pinSet(null)
+     onPick(request,point)
+   }else if(view!=='detail')pinSet(point)
+ }
+ callback.current=choosePoint
+ useEffect(()=>{pinSet(null)},[request,view,from,to])
  useEffect(()=>{
   let dead=false, observer
   Promise.all([load(),fetch('/data/coast.bin').then(r=>new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json()).catch(()=>null)]).then(([L,geo])=>{
@@ -94,7 +103,7 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
     m.current={map,L,bg,osm,route:L.layerGroup().addTo(map),vehicles:L.layerGroup().addTo(map),check}
     map.on('zoomend',check)
     check()
-    map.on('click',e=>pinSet({name:'Punkt na mapie',src:'point',key:String(e.latlng),lat:e.latlng.lat,lng:e.latlng.lng}))
+    map.on('click',e=>callback.current(e.latlng))
     observer=new ResizeObserver(()=>map.invalidateSize());observer.observe(ref.current)
     readySet(true)
   }).catch(()=>setFault(true))
@@ -106,16 +115,22 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
    if(c.bg){if(street)c.map.removeLayer(c.bg.layer);else c.bg.layer.addTo(c.map)}
  },[street,ready])
  const fit=()=>{
-   const c=m.current;if(!c?.bounds)return
-   c.map.invalidateSize()
-   const small=c.map.getSize().x<600
-   c.map.fitBounds(c.bounds,{paddingTopLeft:[small?45:130,small?88:100],paddingBottomRight:[small?60:135,small?84:92],maxZoom:15,animate:false})
+   const c=m.current
+   if(!c)return
+   const map=c.map
+   map.invalidateSize({pan:false,animate:false})
+   const size=map.getSize(),small=size.x<600,short=size.y<420
+   if(!size.y||!size.x)return
+   if(!c.bounds){
+     map.fitBounds([[54.315,18.19],[54.635,18.72]],{padding:[16,16],animate:false})
+     return
+   }
+   map.fitBounds(c.bounds,{paddingTopLeft:[small?40:126,short?51:95],paddingBottomRight:[small?42:120,short?39:90],maxZoom:from&&to?14:12,animate:false})
  }
  useEffect(()=>{
    if(!ready)return
    const {L,map,route:g}=m.current;g.clearLayers()
-   if(!from||!to)return
-   const points=[[from.lat,from.lng],[to.lat,to.lng]],tags=[]
+   const points=[from,to].filter(Boolean).map(p=>[p.lat,p.lng]),tags=[]
    const legs=route?.legs||[]
    function marker(pos,html,top=0){
      return L.marker(pos,{keyboard:false,interactive:false,zIndexOffset:top,icon:L.divIcon({className:'custom',iconSize:[0,0],html})}).addTo(g)
@@ -138,8 +153,10 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
      }
     }
    })
-   m.current.bounds=L.latLngBounds(points)
-   fit()
+   m.current.bounds=points.length?L.latLngBounds(points):null
+   if(!request||!map.getSize().x)fit()
+   else map.invalidateSize({animate:false,pan:false})
+   if(!points.length)return
    const placed=points.slice(0,2).map(p=>map.latLngToContainerPoint(p))
    for(const {pos,text,kind} of tags){
      const p=map.latLngToContainerPoint(pos)
@@ -149,10 +166,31 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
      marker(pos,'<span class="lineTag" style="background:'+colors[kind]+'">'+icon+' '+esc(text)+'</span>',300)
    }
    for(const [i,p] of [from,to].entries()){
-     const flip=map.latLngToContainerPoint(points[i]).x>map.getSize().x*.55
-     marker(points[i],'<div class="endpoint '+(i?'finish':'start')+(flip?' flip':'')+'"><b>'+(i?'B':'A')+'</b><span>'+esc(p.name)+'</span></div>',1000+i)
+     if(!p)continue
+     const pos=[p.lat,p.lng]
+     const flip=map.latLngToContainerPoint(pos).x>map.getSize().x*.5
+     marker(pos,'<div class="endpoint '+(i?'finish':'start')+(flip?' flip':'')+'"><b>'+(i?'B':'A')+'</b><span>'+esc(p.name)+'</span></div>',1000+i)
    }
- },[ready,from,to,route,mobileMap])
+ },[ready,from,to,route,view,request,expanded])
+ useEffect(()=>{
+   if(!ready)return
+   const map=m.current.map
+   // The map stays mounted between the phone form, the picker and the itinerary.
+   const frame=requestAnimationFrame(()=>{
+     map.invalidateSize({animate:false,pan:false})
+     if(!request)fit()
+     else if(!(request==='from'?from:to)){
+       const other=request==='from'?to:from
+       const area=[[54.315,18.19],[54.635,18.72]]
+       if(other)area.push([other.lat,other.lng])
+       map.fitBounds(area,{paddingTopLeft:[25,103],paddingBottomRight:[50,36],animate:false})
+     }else{
+       const point=request==='from'?from:to
+       map.setView([point.lat,point.lng],Math.max(map.getZoom(),13),{animate:false})
+     }
+   })
+   return()=>cancelAnimationFrame(frame)
+ },[ready,view,request,expanded])
  useEffect(()=>{
    if(!ready||!focus)return
    m.current.map.setView([focus.lat,focus.lng],15)
@@ -160,17 +198,19 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
  useEffect(()=>{
    if(!ready)return
    const {vehicles:g,L}=m.current;g.clearLayers()
-   if(show)for(const [x,y,line,id,ts,src] of positions){
+   if(show&&!request)for(const [x,y,line,id,ts,src] of positions){
     L.marker([x,y],{icon:L.divIcon({className:'veh',iconSize:[32,24],html:'<span>'+esc(line||'•')+'</span>'})}).bindTooltip(esc(src)+' · '+new Date(ts*1000).toLocaleTimeString('pl-PL',{timeZone:'Europe/Warsaw'})).addTo(g)
    }
- },[ready,positions,show])
+ },[ready,positions,show,request])
  useEffect(()=>{
    if(!ready||!pin)return
    const {map,L}=m.current
    const p=L.circleMarker([pin.lat,pin.lng],{radius:8,color:'white',fillColor:'#16171a',fillOpacity:1}).addTo(map)
    return ()=>p.remove()
  },[pin,ready])
- return <div className={'mapbox '+(mobileMap?'mobileMap':'')}>
+ return <div className={'mapbox '+(request?'isPicking ':'')+(pin?'hasPin ':'')+(expanded?'expanded':'')}>
+  {view==='detail'&&<button className="mapBack shadow" onClick={onBack}><ArrowLeft size={19}/>Trasy</button>}
+  {!request&&<button className="expandMap shadow square" aria-label={expanded?'Zwiń mapę':'Powiększ mapę'} onClick={onExpand}>{expanded?<Minimize2 size={20}/>:<Maximize2 size={20}/>}</button>}
   <div className="leaf" ref={ref} aria-label="Mapa trasy. Wybierz na niej punkt początkowy lub końcowy."/>
   <div className="maptools">
    <button className={'liveToggle shadow '+(show?'on':'')} onClick={onToggle}><Bus size={19}/>Pojazdy na żywo<i/></button>
@@ -179,11 +219,18 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
   <div className="maplayers"><button title="Zmień mapę" aria-label="Zmień mapę" aria-pressed={street} className={'shadow square '+(street?'dark':'')} onClick={()=>setStreet(!street)}><Layers size={21}/></button></div>
   <div className="mapctrl">
    <button title="Pokaż całą trasę" aria-label="Pokaż całą trasę" className="shadow square" onClick={fit}><Scan size={21}/></button>
-   <button title="Moja lokalizacja" aria-label="Moja lokalizacja" className="shadow square" onClick={locate}><LocateFixed size={21}/></button>
+   <button title="Moja lokalizacja" aria-label="Moja lokalizacja" className="shadow square" onClick={()=>locate(request||'from')}><LocateFixed size={21}/></button>
    <div className="zoom shadow"><button className="square" title="Przybliż" aria-label="Przybliż" onClick={()=>m.current?.map.zoomIn()}><Plus size={22}/></button><button className="square" title="Oddal" aria-label="Oddal" onClick={()=>m.current?.map.zoomOut()}><Minus size={22}/></button></div>
   </div>
   {fault&&<div className="mapMsg">Mapa uliczna niedostępna. Widok regionalny.</div>}
-  {(pin||request)&&<div className="pick shadow"><div><MapPin size={18}/>{pin?'Punkt na mapie':request==='from'?'Wskaż początek na mapie':'Wskaż cel na mapie'}<button aria-label="Zamknij" onClick={()=>{pinSet(null);callback.current(null,null)}}><X size={20}/></button></div>{pin&&<section>{['from','to'].map((k,i)=><button key={k} onClick={()=>{callback.current(k,pin);pinSet(null)}}>{i?'Tu wysiadam':'Stąd ruszam'}</button>)}</section>}</div>}
+  {request&&<div className="pickPrompt shadow" role="status">
+    <MapPin size={22}/><div><b>{request==='from'?'Gdzie zaczynasz?':'Dokąd jedziesz?'}</b>
+    <small>Dotknij mapy, żeby wybrać punkt</small></div>
+    <button aria-label="Anuluj wybór punktu" onClick={()=>onPick(null,null)}><X size={23}/></button>
+  </div>}
+  {pin&&!request&&<div className="pick shadow"><div><MapPin size={20}/><span>{pin.name}</span><button aria-label="Zamknij" onClick={()=>pinSet(null)}><X size={22}/></button></div>
+    <section>{['from','to'].map((k,i)=><button key={k} onClick={()=>{onPick(k,pin);pinSet(null)}}><b>{i?'B':'A'}</b>{i?'Tu wysiadam':'Tu zaczynam'}</button>)}</section>
+  </div>}
   <div className="attr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a> · <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a></div>
  </div>
 }

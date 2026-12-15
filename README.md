@@ -25,3 +25,9 @@ Uruchom node scripts/check.mjs w katalogu głównym. Regresja dotyczy wersji GTF
 Graf czasowy jest indeksowany wg odjazdu dla aktywnych dni. Każda runda rozszerza warianty o kolejny pojazd. Osobne funkcje oceniają przyjazd z ryzykiem, absurd i czas w ruchu. Przeszukiwanie wiązkowe zachowuje zróżnicowanie przestrzenne. Nie gwarantuje optimum globalnego. Horyzont jednego zapytania wynosi dobę. Unikanie powtórzeń wykorzystuje pary sąsiednich miejsc, na głównej linii kolejowej także odcinki pomijane przez pociągi szybsze.
 
 Przejścia są szacowane z odległości, mnożnika 1,35, prędkości 1,18 m/s i buforów na zmianę peronu lub pojazdu. Nie gwarantują dostępności przejścia w terenie. Transport indywidualny to oszacowanie na podstawie OSRM, bez zamawiania pojazdu i informacji o jego dostępności. Śledzenie jest związane z otwartą kartą. Ocena terminu i ryzyka jest heurystyczna. Lokalna historia pomiarów obejmuje ostatnich 30 odczytów, do 7 dni. Nie jest pełną statystyką punktualności.
+
+## Wyszukiwarka i kolejne odjazdy
+
+Formularz zaczyna z pustymi polami. Podpowiedzi pochodzą z maksymalnie 20 wyszukiwań w bieżącej przeglądarce. Wybranie mapy z pola przypisuje wskazany punkt bezpośrednio do tego pola. Dotknięcie mapy poza tym trybem otwiera wybór początku lub celu. W promieniu 18 m od przystanku używany jest najbliższy przystanek.
+
+Wyniki są ładowane partiami po 12, jeśli rozkład na to pozwala. W trybie najszybszym liczy się rzeczywisty moment wyjścia, z uwzględnieniem dojścia do pojazdu. Późniejsze kursy tej samej linii mają odrębne identyfikatory. Połączenia z tej samej minuty mogą rozszerzyć partię. W pozostałych trybach każda partia zachowuje własną punktację. Następna zaczyna się po najpóźniejszym wyjściu widocznym w poprzedniej. Testy poleceniem node scripts/planner-flow.mjs obejmują historię punktów, odjazdy SKM, brak powtórzeń, odświeżanie i przejście przez północ.
