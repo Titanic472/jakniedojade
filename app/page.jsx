@@ -6,18 +6,7 @@ import {pointKey} from './points'
 import {makePage,addPage,updatePage} from './results'
 import {plusDay} from '../public/engine.js'
 import {zone,ft,at,sec,day,iso,dur,km,count,modes,titles,labels,hints,levels,operators,kinds,SymbolMode,Field,ModeSelect,Sheet,TimeSheet,Filters,Strategy,Result,Itinerary} from './ui'
-const base={bad:{level:2,changes:2,maxTime:120,minChanges:0,minTime:0,walk:30,off:[],personal:[],profile:'why',maxWait:0,maxKm:0,noRepeat:true},fast:{changes:5,maxTime:0,profile:'balanced',noRepeat:false},move:{changes:null,openEnd:true,maxTime:0,profile:'motion',noRepeat:false}}
-const defaults=mode=>({...base.bad,...base[mode],mode,transfer:{},walkSpeed:5,bikeSpeed:15,prefer:'',avoid:''})
-const globalKeys=['transfer','walkSpeed','bikeSpeed','prefer','avoid','off','personal']
-const modeKeys=['changes','walk','maxTime','minTime','minChanges','maxKm','maxWait','noRepeat','profile','level']
-const subset=(o,keys)=>Object.fromEntries(keys.map(k=>[k,o[k]]))
-function stored(mode){
- return {...defaults(mode),...read('settings'),...read('limits-'+mode)}
-}
-function remember(o){
- save('settings',subset(o,globalKeys))
- save('limits-'+o.mode,subset(o,modeKeys))
-}
+import {defaults,stored,remember,read,save} from './preferences'
 const noVia=[]
 const viaKey=k=>k?.startsWith('via')
 function setPoint(o,k,p){
@@ -33,15 +22,13 @@ function initial(){
  if(c.start>=21*3600)c.date=plusDay(c.date,1)
  if(c.start>=21*3600||c.start<6*3600)c.start=8*3600
  else c.start=Math.ceil(c.start/900)*900
- return {...stored('bad'),via:[],...c,end:(c.start+5*3600)%86400,deadline:false,from:null,to:null}
+ return {...stored(c.start),via:[],...c,from:null,to:null}
 }
 const sources={rail:'Kolej · PKP PLK',ZTM:'ZTM Gdańsk',ZKM:'ZKM Gdynia',MZK:'MZK Wejherowo',PKS:'PKS Gdańsk · fragment'}
 const prepare=o=>({...o,end:o.end<=o.start?o.end+86400:o.end})
 const identity=o=>[o.mode,pointKey(o.from),pointKey(o.to),o.off.join(),o.profile,...(o.via||[]).map(v=>pointKey(v.point)+'@'+v.minutes)].join('|')
 const timeStamp=t=>new Date(t).toLocaleString('pl-PL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:zone})
 const similar=(a,b)=>a.uid===b.uid
-function read(key){try{return JSON.parse(localStorage.getItem('jaknie-'+key))||[]}catch{return []}}
-function save(key,d){try{localStorage.setItem('jaknie-'+key,JSON.stringify(d))}catch{}}
 export default function App(){
  const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[show,Show]=useState(false),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
  const [theme,Theme]=useState('system')
@@ -90,6 +77,12 @@ export default function App(){
  const change=p=>{
    O(prev=>({...prev,...p}));R(null);E('');D(false);I(0);T(false);Alt(null);B(false)
    clearPending();seq.current++;qref.current=null;Request(null);Expand(false)
+ }
+ function configure(patch,searchAgain=false){
+   const form={...o,...patch}
+   if(!remember(form))note('Przeglądarka nie zapisała ustawień. Działają w tej karcie.')
+   if(searchAgain)submit(form,true)
+   else change(patch)
  }
  function submit(form,keep=false,quiet=false,monitor=false,append=false){
    if(!form.from||!form.to){note('Wybierz początek i cel podróży.');return}
@@ -228,7 +221,7 @@ export default function App(){
      const p={name:'Moja lokalizacja',src:'point',key:coords.latitude+','+coords.longitude,lat:coords.latitude,lng:coords.longitude}
      if(p.lat<54.06||p.lat>54.83||p.lng<17.73||p.lng>19.05){note('Poza obszarem wyszukiwania. Wybierz punkt w regionie.');return}
      Msg('')
-     if(rescue){const f={...o,...stored('fast'),...subset(o,globalKeys),from:p,...clock()};if(!f.to){change(f);note('Podaj cel podróży.')}else submit(f,true)}
+     if(rescue){const now=clock(),f={...o,...stored(now.start,'fast',o),from:p,...now};if(!f.to){change(f);note('Podaj cel podróży.')}else submit(f,true)}
      else{change(setPoint(o,which,p));Focus(p)}
    },()=>note('Brak dostępu do GPS. Wybierz punkt ręcznie na mapie.'),{timeout:10000,maximumAge:20000})
  }
@@ -267,7 +260,7 @@ export default function App(){
         <button onClick={()=>M('filters')} aria-label="Filtry"><SlidersHorizontal size={21}/></button>
       </div>}
       <div className="plan">
-      <ModeSelect mode={o.mode} set={mode=>{if(mode!==o.mode)change({...stored(mode),...subset(o,globalKeys),deadline:false})}} help={()=>M('help')}/>
+      <ModeSelect mode={o.mode} set={mode=>{if(mode!==o.mode)configure(stored(o.start,mode,o))}} help={()=>M('help')}/>
       <div className="places">
         {field('from')}
         {via.map((v,i)=><div key={i} className="viaRow">
@@ -287,7 +280,7 @@ export default function App(){
        <button className="date" onClick={()=>M('time')}><CalendarDays size={18}/>{o.date===date.date?'Dzisiaj':o.date===plusDay(date.date,1)?'Jutro':o.date?day(o.date).slice(0,5):'Data'}<i/><Clock3 size={18}/>{at(o.start)}{(isMove&&!o.openEnd||isFast&&o.deadline)?'–'+at(o.end):''}<ChevronDown size={16}/></button>
        <button onClick={()=>M('filters')}><SlidersHorizontal size={18}/>Filtry{countOff>0&&<b>{countOff}</b>}</button>
       </div>
-      <Strategy o={o} change={p=>{remember({...o,...p});change(p)}}/>
+      <Strategy o={o} change={configure}/>
       {isMove&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>{o.openEnd?'Dodaj godzinę przyjazdu':'Na miejscu do '+at(o.end)}</button>}
       {isFast&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>Zdążę czy nie? {o.deadline?'Do '+at(o.end):'Podaj godzinę przyjazdu'}</button>}
       <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy&&street?'Sprawdzam dojścia · '+street:busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
@@ -318,8 +311,8 @@ export default function App(){
     {[['system','Systemowy',Monitor],['light','Jasny',Sun],['dark','Ciemny',Moon]].map(([key,title,Icon])=>
      <button key={key} aria-pressed={theme===key} onClick={()=>{Theme(key);save('theme',key)}}><Icon size={20}/>{title}{theme===key&&<Check size={19}/>}</button>)}
    </div></Sheet>}
-  {modal==='time'&&<TimeSheet o={o} now={date.start} today={date.date} close={close} apply={v=>{change(v);close()}}/>}
-  {modal==='filters'&&<Filters o={o} defaults={defaults(o.mode)} apply={v=>{remember(v);if(res&&window.matchMedia('(max-width: 800px)').matches)submit(v,true);else change(v);close()}} close={close}/>}
+  {modal==='time'&&<TimeSheet o={o} now={date.start} today={date.date} close={close} apply={v=>{configure(v);close()}}/>}
+  {modal==='filters'&&<Filters o={o} defaults={defaults(o.mode)} apply={v=>{configure(v,!!res&&window.matchMedia('(max-width: 800px)').matches);close()}} close={close}/>}
   {['history','favorites'].includes(modal)&&<Sheet title={modal==='history'?'Historia wyszukiwań':'Ulubione trasy'} close={close}>
    {(modal==='history'?history:favs).map((s,i)=><div className="saved" key={i}><button onClick={()=>{close();Expand(false);submit({...defaults(s.mode),...s,via:s.via||[],date:s.date<date.date?date.date:s.date},true)}}><b>{[s.from,...(s.via||[]).map(v=>v.point),s.to].map(p=>p.name).join(' – ')}</b><small>{labels[modes.indexOf(s.mode)]} · {day(s.date)} · {at(s.start)}</small></button><button aria-label="Usuń" onClick={()=>{const a=(modal==='history'?history:favs).filter((_,j)=>i!==j);save(modal,a);(modal==='history'?H:F)(a)}}><Trash2 size={18}/></button></div>)}
    {!(modal==='history'?history:favs).length&&<div className="empty"><Heart size={30}/><p>{modal==='history'?'Tu trafią Twoje podróże. Nawet te, które skończyły się na kanapie.':'Przy propozycjach tras wybierz „Zapisz”, by wrócić tu do swoich ustawień.'}</p></div>}

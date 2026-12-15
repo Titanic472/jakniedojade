@@ -53,10 +53,11 @@ Pozostałe testy uruchom w katalogu projektu po instalacji zależności.
 
 ```sh
 node scripts/settings.mjs
+node scripts/preferences.mjs
 node scripts/planner-flow.mjs
 node scripts/check.mjs
 node scripts/live-check.mjs
 node --import tsx scripts/times.jsx
 ```
 
-Dane syntetyczne w scripts/toy.mjs służą wyłącznie testom regresji. Testy celowo sprawdzają też późniejszy kurs tej samej linii, odwołanie, utraconą przesiadkę przy dłuższej drodze OSM i zachowanie w razie braku geometrii. Ustawienia są przechowywane lokalnie w przeglądarce. Motyw zmienisz ikoną ekranu, słońca lub księżyca w górnym pasku.
+Dane syntetyczne w scripts/toy.mjs służą wyłącznie testom regresji. Testy celowo sprawdzają też późniejszy kurs tej samej linii, odwołanie, utraconą przesiadkę przy dłuższej drodze OSM i zachowanie w razie braku geometrii. Przeglądarka przywraca ostatni tryb i zatwierdzone filtry z localStorage. Przewoźnicy, linie, prędkości i zapasy na przesiadki są wspólne. Limity, wariant i wybrana godzina przyjazdu są zapamiętywane osobno dla każdego trybu. Nowe wyszukiwanie zaczyna się z pustymi punktami oraz aktualnym domyślnym terminem wyjazdu. Motyw zmienisz ikoną ekranu, słońca lub księżyca w górnym pasku.
