@@ -2,12 +2,13 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {TrainFront,TramFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower} from 'lucide-react'
 import {colors} from './Map'
+import {lineName} from '../public/vehicles.js'
 import {clean} from '../public/engine.js'
 import {pointKey,recentPoints} from './points'
 
 export const zone='Europe/Warsaw'
 export const ft=n=>String(n).padStart(2,'0')
-export const at=t=>ft(Math.floor(t/3600)%24)+':'+ft(Math.floor(t%3600/60))
+export const at=t=>ft((Math.floor(t/3600)%24+24)%24)+':'+ft((Math.floor(t/60)%60+60)%60)
 export const sec=s=>+s.slice(0,2)*3600+(+s.slice(3,5))*60
 export const day=d=>d.slice(6)+'.'+d.slice(4,6)+'.'+d.slice(0,4)
 export const iso=d=>d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)
@@ -108,7 +109,6 @@ export function Filters({o,close,apply,defaults}){
  }
  return <Sheet title="Ustawienia trasy" close={close} footer={<><button className="textbtn" onClick={()=>D({...o,...defaults})}><RotateCcw size={17}/>Resetuj</button><button className="primary" onClick={()=>apply(d)}>Zastosuj filtry</button></>}>
   <h3>Przewoźnicy i organizatorzy</h3><div className="checks">{boxes(operators)}</div>
-  {!d.off.includes('SKMT')&&<><h3>Rodzaje SKM</h3>{boxes({local:'Zwykła · S1',express:'Szybsza · R3, R31, RE3, RE31'})}<p className="note">Szybsze pociągi pomijają część przystanków na odcinku Wejherowo – Gdańsk Główny.</p></>}
   <h3>Linie</h3>
   <label className="edit">Preferowane linie<input placeholder="np. S1, 191, 6" value={d.prefer||''} onChange={e=>set({prefer:e.target.value})}/></label>
   <label className="edit">Unikane linie<input placeholder="np. EIP, R3" value={d.avoid||''} onChange={e=>set({avoid:e.target.value})}/></label>
@@ -144,15 +144,33 @@ export function Strategy({o,change}){
 }
 export function Badge({l}){
  const Icon={train:TrainFront,long:TrainFront,bus:Bus,trolley:Bus,tram:TramFront,walk:Footprints,car:Car,taxi:Car,scooter:Bike,bike:Bike}[l.kind]||Bus
- return <span className={'badge '+l.kind} style={{'--c':colors[l.kind]}}><Icon size={16} strokeWidth={2.3}/>{l.op==='SKMT'&&'SKM '}{l.line||(l.kind==='walk'?Math.ceil(l.seconds/60)+'′':kinds[l.kind])}{l.op==='SKMT'&&<em>{l.fast?'szybka':'zwykła'}</em>}</span>
+ return <span className={'badge '+l.kind} style={{'--c':colors[l.kind]}}><Icon size={16} strokeWidth={2.3}/>{lineName(l.op,l.line,l.num)||(l.kind==='walk'?Math.ceil(l.seconds/60)+'′':kinds[l.kind])}</span>
 }
 function Verdict({r,o}){
  if(o.mode!=='fast'||!o.deadline)return null
  const delta=o.end-r.arr
  return <span className={'verdict '+(delta<300?'low':'')}>{delta<-300?'Raczej się nie uda':delta<0?'Mała szansa':delta<420||r.penalty>8?'Na styk':'Spokojnie, jest zapas'} · {dur(Math.abs(delta))} {delta<0?'po czasie':'zapasu'}</span>
 }
+function formatted(t,seconds){
+ const d=Math.floor(t/86400),s=(t%60+60)%60
+ return at(t)+(seconds&&s?':'+ft(s):'')+(d?' '+(d>0?'+':'')+d:'')
+}
+export function EventTime({value,plan,live,label='',seconds=false}){
+ if(!live||plan==null)return <time>{label}{formatted(value,seconds)}</time>
+ if(value===plan)return <time className="onTime" title="Punktualnie">{label}{formatted(value,seconds)}</time>
+ const precise=seconds||Math.floor(value/60)===Math.floor(plan/60)
+ return <span className="eventTime">
+   <del title="Według rozkładu">{label}{formatted(plan,precise)}</del>
+   <time title="Według danych na żywo">{formatted(value,precise)}</time>
+ </span>
+}
 function Hours({r}){
- return <span className="times">{at(r.dt)}{r.dt>=86400&&<sup> +{Math.floor(r.dt/86400)}</sup>} <span>–</span> {at(r.arr)}{r.arr>=86400&&<sup> +{Math.floor(r.arr/86400)}</sup>}</span>
+ const first=r.legs[0],last=r.legs.at(-1)
+ return <span className="times">
+  <EventTime value={r.dt} plan={first?.from.planDep} live={first?.op&&first.from.depLive}/>
+  <span className="dash">–</span>
+  <EventTime value={r.arr} plan={last?.to.planArr} live={last?.op&&last.to.arrLive}/>
+ </span>
 }
 export function Result({r,o,selected,open}){
  const entry=r.legs.find(l=>l.line)
@@ -171,10 +189,14 @@ function Platform({l,s}){
  if(!['train','long'].includes(l.kind))return null
  return <div className="platform">{s.platform?'Peron '+s.platform+(s.track?' · tor '+s.track:''):'Brak numeru peronu w rozkładzie'}</div>
 }
-export function StopTimes({arr,dep}){
- const format=t=>at(t)+(t%60?':'+ft(t%60):'')+(t>=86400?' +'+Math.floor(t/86400):'')
- if(dep==null||arr===dep)return <time>{format(arr)}</time>
- return <span className="stopTimes"><time>Przyj. {format(arr)}</time><time>Odj. {format(dep)}</time></span>
+export function StopTimes({arr,dep,planArr,planDep,arrLive,depLive}){
+ if(dep==null||arr===dep&&(!arrLive&&!depLive||planArr===planDep)){
+   return <EventTime value={arr} plan={planArr} live={arrLive||depLive} seconds/>
+ }
+ return <span className="stopTimes">
+   <EventTime value={arr} plan={planArr} live={arrLive} label="Przyj. " seconds/>
+   <EventTime value={dep} plan={planDep} live={depLive} label="Odj. " seconds/>
+ </span>
 }
 export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
  const requested=r.requested??o.start
@@ -182,7 +204,7 @@ export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
   <div className="between"><Hours r={r}/><b>{dur(r.arr-r.dt)}</b></div>
   <div className="meta wide">{km(r.km)} · {count(r.changes)} · {r.live?'Częściowo na żywo':'Według rozkładu'}</div>
   {r.dt>requested&&<p className="note">Łącznie z czekaniem od {at(requested)} · {dur(r.total)}</p>}<div className="stats"><div>W ruchu<b>{dur(r.moving)}</b></div><div>Oczekiwanie<b>{dur(r.wait)}</b></div><div>Pieszo<b>{dur(r.walk)}</b></div></div>
-  {r.viaStops?.map(({point,arr,dep,stay},i)=><div className="viaNote" key={i}><b>{i+1}. {point.name}</b><span><StopTimes arr={arr} dep={dep}/>{stay?' · pobyt '+dur(stay):''}</span></div>)}
+  {r.viaStops?.map(({point,arr,dep,stay,...times},i)=><div className="viaNote" key={i}><b>{i+1}. {point.name}</b><span><StopTimes arr={arr} dep={dep} {...times}/>{stay?' · pobyt '+dur(stay):''}</span></div>)}
   <Verdict r={r} o={o}/>
   <div className={'quip '+o.mode}><strong>{o.mode==='bad'?r.name+' · '+r.score+'/100':o.mode==='fast'?r.risk:r.name}</strong>{o.mode==='bad'?r.explain:o.mode==='move'&&o.openEnd?'Wyjdź o '+at(r.dt):null}</div>
   <div className="row actions"><button onClick={save}><Heart size={18} fill={fav?'currentColor':'none'}/>{fav?'Zapisano':'Zapisz trasę'}</button><button className={track?'track':''} onClick={()=>setTrack(!track)}><BellRing size={17}/>{track?'Zakończ śledzenie':'Śledź podróż'}</button></div>
@@ -194,15 +216,15 @@ export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
     {stay>0&&<div className="wait"><Clock3 size={15}/>Pobyt · {dur(stay)}</div>}
     {wait>0&&<div className="wait"><Clock3 size={15}/>{i?'Na przesiadkę':'Do odjazdu'} · {dur(wait)}{l.spare!=null&&l.op&&r.legs.slice(0,i).some(p=>p.op)&&<span className={l.spare<120?'warn':''}>Zapas {Math.floor(l.spare/60)} min</span>}</div>}
     <div className="leg" style={{'--c':colors[l.kind]}}>
-     <div className="place"><b>{at(l.dt)}</b><button onClick={()=>onFocus(l.from)}>{l.from.name}</button></div>
+     <div className="place"><b><EventTime value={l.dt} plan={l.from.planDep} live={l.op&&l.from.depLive}/></b><button onClick={()=>onFocus(l.from)}>{l.from.name}</button></div>
      <Platform l={l} s={l.from}/>
      <div className="legContent"><div className="badgeRow"><Badge l={l}/><strong>{dur(l.arr-l.dt)}</strong></div>
      {l.op?<><div>{operators[l.op]} {l.num?'· '+l.num:''}</div><div>Kierunek {l.head}</div>{l.op==='PKS'&&<small>Wybrane przystanki odcinka Gdańsk – Kolbudy. Potwierdź kurs w PKS.</small>}
-     <small>{l.live?'Prognoza · plan '+at(l.plan)+(l.dt>l.plan?' · +'+Math.round((l.dt-l.plan)/60)+' min':''):'Odjazd planowy'}{l.mean!=null?' · średnie opóźnienie z lokalnych pomiarów '+Math.round(l.mean/60)+' min':''}</small>
+     {l.mean!=null&&<small>Średnie opóźnienie z lokalnych pomiarów {Math.round(l.mean/60)} min</small>}
      {l.from.request&&<small>Przystanek na żądanie</small>}
-     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><StopTimes arr={s.arr} dep={s.dep}/><span>{s.name}{s.skip?' · pominięty':''}{s.platform?' · per. '+s.platform:''}</span></div>)}</details>}</>:<small>{Math.round(l.metres)} m{l.estimate?' · dojście szacunkowe, linia prosta':l.kind==='walk'||l.kind==='bike'?'':' · czas szacunkowy'}</small>}
+     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><StopTimes {...s}/><span>{s.name}{s.skip?' · pominięty':''}{s.platform?' · per. '+s.platform:''}</span></div>)}</details>}</>:<small>{Math.round(l.metres)} m{l.estimate?' · dojście szacunkowe, linia prosta':l.kind==='walk'||l.kind==='bike'?'':' · czas szacunkowy'}</small>}
      </div>
-     <div className="place"><b>{at(l.arr)}</b><button onClick={()=>onFocus(l.to)}>{l.to.name}</button></div>
+     <div className="place"><b><EventTime value={l.arr} plan={l.to.planArr} live={l.op&&l.to.arrLive}/></b><button onClick={()=>onFocus(l.to)}>{l.to.name}</button></div>
      <Platform l={l} s={l.to}/>
     </div>
    </div>

@@ -27,12 +27,12 @@ for(const [a,b] of directions){
 const fast={from:stop('Wejherowo'),to:stop('Gdańsk Główny'),mode:'fast',walk:0,changes:0,off:['IC','PR','ZKM','ZTM','MZK']}
 const rail=run(fast)
 assert(rail.length>=2)
-const express=rail.find(x=>x.legs[0].fast).legs[0],local=rail.find(x=>!x.legs[0].fast).legs[0]
+const express=rail.find(x=>x.legs[0].line==='RE3').legs[0],local=rail.find(x=>x.legs[0].line==='S1').legs[0]
 assert(local.line==='S1'&&express.stops.length<local.stops.length)
 assert(local.from.platform&&express.from.platform)
 console.log('SKM',express.line,express.num,express.from.platform,express.from.track,local.line,local.num,local.from.platform,local.from.track)
 assert.equal(run({...fast,off:[...fast.off,'SKMT']}).length,0)
-assert.equal(run({...fast,off:[...fast.off,'express']})[0].legs[0].line,'S1')
+assert.equal(run({...fast,avoid:'R3 R31 RE3 RE31'})[0].legs[0].line,'S1')
 const id=express.trip+'@'+express.serviceDate
 const canceled=run(fast,{rail:{[id]:{cancel:true,stops:{}}}})
 assert(!canceled.some(r=>r.legs.some(l=>l.trip===express.trip)))

@@ -1,4 +1,5 @@
-import {vehicleInfo} from './vehicles.js'
+import {planWindow} from './paging.js'
+import {vehicleInfo,railObservations} from './vehicles.js'
 import {roadKey,roadLeg,streetPlan} from './mobility.js'
 import {network,search,distance,clean} from './engine.js'
 import {compile} from './compiler.js'
@@ -96,9 +97,11 @@ function liveStatus(){
    const db=net.sets.find(d=>d.src===src)
    const trips=statuses[updates]?.fresh?live[src]:{}
    for(const p of positions[key]||[])if(now-p[4]<240&&Number.isFinite(p[0])&&Number.isFinite(p[1])){
-     vehicles.push(vehicleInfo(db,p,trips))
+     const v=vehicleInfo(db,p,trips)
+     if(v.trip)vehicles.push(v)
    }
  }
+ if(statuses.trains?.fresh)vehicles.push(...railObservations(net.sets.find(d=>d.src==='rail'),live.rail,now))
  return {status:statuses,vehicles}
 }
 async function realtime(force=false){
@@ -158,7 +161,7 @@ async function geometry(from,to,kind){
  if(!data?.path?.length||!(data.metres>0)){memo.delete(key);return null}
  return data
 }
-async function plan({id,o}){
+async function plan({id,o,preview}){
  latest=id
  const resolve=p=>net.stops.find(s=>s.key===p.key&&s.src===p.src)||{...p,src:'point',id:undefined}
  o.from=resolve(o.from);o.to=resolve(o.to)
@@ -202,8 +205,22 @@ async function plan({id,o}){
    if(h.length>=3)means[key]=Math.round(h.reduce((n,a)=>n+a[1],0)/h.length)
  }
  o.means=means
- const graph=net,timetable={}
- const result=await streetPlan(o,q=>search(graph,{...q,timetable},activeRT),geometry,()=>latest===id,n=>emit('streets',{id,n}))
+ const graph=net,current=()=>latest===id
+ let sent=false
+ function first(r,active){
+   if(sent||!current())return
+   if(o.mode==='move'&&o.openEnd){
+     const wait=Math.max(0,r.arr-r.dt-r.moving)
+     r={...r,requested:r.dt,total:r.arr-r.dt,wait,name:wait?Math.ceil(wait/60)+' min czekania':'Bez czekania'}
+   }
+   emit('first',{id,list:[r],active})
+   sent=true
+ }
+ const result=await planWindow(o,query=>{
+   const timetable={}
+   const find=q=>search(graph,{...q,timetable,onFirst:preview&&!sent?first:null},activeRT)
+   return streetPlan(query,find,geometry,current,n=>emit('streets',{id,n}),preview?first:null)
+ },current)
  if(!result||id!==latest)return
  for(const r of result.list){
    for(const leg of r.legs.filter(l=>l.op)){

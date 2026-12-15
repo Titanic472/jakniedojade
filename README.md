@@ -36,7 +36,15 @@ Transport indywidualny to oszacowanie na podstawie OSRM, bez zamawiania pojazdu 
 
 Formularz zaczyna z pustymi polami. Podpowiedzi pochodzą z maksymalnie 20 wyszukiwań w bieżącej przeglądarce. Wybranie mapy z pola przypisuje wskazany punkt bezpośrednio do tego pola. Dotknięcie mapy poza tym trybem otwiera wybór początku lub celu. W promieniu 18 m od przystanku używany jest najbliższy przystanek.
 
-Wyniki są ładowane partiami po 12, jeśli rozkład na to pozwala. W trybie najszybszym liczy się rzeczywisty moment wyjścia, z uwzględnieniem dojścia do pojazdu. Późniejsze kursy tej samej linii mają odrębne identyfikatory. Połączenia z tej samej minuty mogą rozszerzyć partię. W pozostałych trybach każda partia zachowuje własną punktację. Następna zaczyna się po najpóźniejszym wyjściu widocznym w poprzedniej. Testy poleceniem node scripts/planner-flow.mjs obejmują historię punktów, odjazdy SKM, brak powtórzeń, odświeżanie i przejście przez północ.
+Pierwszą kompletną trasę można otworzyć już podczas wyszukiwania. W tle planer dopełnia listę do około 30 propozycji, jeśli pozwalają na to rozkłady i filtry. Wcześniejsze i późniejsze odjazdy wczytuje się przyciskami na obu końcach listy. Jedno wyszukiwanie wstecz obejmuje maksymalnie dobę, również przez północ. W trybie najszybszym liczy się rzeczywisty moment wyjścia, z uwzględnieniem dojścia do pojazdu. Późniejsze kursy tej samej linii mają odrębne identyfikatory. Połączenia z tej samej minuty mogą rozszerzyć partię. W pozostałych trybach każda partia zachowuje własną punktację. Następna zaczyna się po najpóźniejszym wyjściu widocznym w poprzedniej. Testy poleceniem node scripts/planner-flow.mjs obejmują historię punktów, odjazdy SKM, brak powtórzeń, odświeżanie i przejście przez północ.
+
+## Godziny i mapa na żywo
+
+Rozkład i aktualizacja dotyczą osobno każdego odjazdu i przyjazdu. Przekreślona godzina to plan, a poniżej znajduje się pomiar lub prognoza przewoźnika. Zieleń wymaga informacji o punktualności. Niepotwierdzone godziny zgodne z rozkładem w kolejowych prognozach pozostają neutralne. Dla SKM wyświetlamy oznaczenie linii z rozkładu, np. SKM S1 albo SKM R31. Poszczególne linie można preferować lub wykluczyć przez wpisanie ich oznaczeń w filtrach.
+
+Pozycje dotyczą wyłącznie kursów z wybranej trasy. Dopasowanie wymaga źródła, dnia kursowania i identyfikatora kursu. Dla Gdyni powiązanie ze statycznym kursem wymaga jednoznacznego dopasowania linii, odjazdu, daty i dostępnych informacji o przystanku. Odrzucamy niejednoznaczne dopasowania. Pomiar GPS wygasa po 4 minutach.
+
+[PolishTrainsGTFS](https://mkuran.pl/gtfs/) publikuje czasy przejazdu z PKP PLK w formacie GTFS-Realtime. Korzystamy z bezwzględnych czasów zdarzeń i uwzględniamy zmianę dnia w strefie Europe/Warsaw. Źródło nie dostarcza GPS pociągów. Znacznik z przerywaną ramką pokazuje ostatnią potwierdzoną stację i czas zdarzenia. Ze względu na zwłokę publikacji uwzględniamy pomiary sprzed maksymalnie 12 minut przy świeżości samego pliku do 4 minut. Między stacjami nie wyliczamy fikcyjnej pozycji.
 
 ## Porównanie z Jakdojade
 
@@ -57,6 +65,9 @@ node scripts/preferences.mjs
 node scripts/planner-flow.mjs
 node scripts/check.mjs
 node scripts/live-check.mjs
+node scripts/paging.mjs
+node scripts/realtime.mjs
+node scripts/stream.mjs
 node --import tsx scripts/times.jsx
 ```
 

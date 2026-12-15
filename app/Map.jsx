@@ -1,8 +1,8 @@
 'use client'
-import React,{useEffect,useRef,useState} from 'react'
+import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {Bus, Plus,Minus,LocateFixed,Scan,Layers,MapPin,Maximize2,Minimize2,ArrowLeft,X} from 'lucide-react'
 
-import {vehicleFields} from '../public/vehicles.js'
+import {vehicleFields,lineName,selectedVehicles,stationTTL} from '../public/vehicles.js'
 import {mapPoint} from './points'
 const esc=s=>String(s??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[k])
 export const colors={train:'#6840ed',long:'#d43c79',bus:'#167be8',trolley:'#008777',tram:'#ed6141',walk:'#4c4a59',taxi:'#ac6404',car:'#2467db',scooter:'#0a8262',bike:'#0a8262'}
@@ -77,8 +77,16 @@ function base(L,map,[tiles,places,refs]){
  labels();map.on('moveend zoomend resize',labels)
  return {grid,layer,labels}
 }
-export default function CityMap({route,from,to,via,positions,rt,onToggle,onPick,show,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
+export default function CityMap({route,from,to,via,positions,onToggle,onPick,show,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
  const ref=useRef(), m=useRef(), callback=useRef(),[ready,readySet]=useState(false),[street,setStreet]=useState(false),[fault,setFault]=useState(false)
+ const [tick,setTick]=useState(0)
+ const visible=useMemo(()=>selectedVehicles(route,positions),[route,positions,tick])
+ useEffect(()=>{
+   if(!show||!visible.length)return
+   const expires=Math.min(...visible.map(v=>v.time+(v.station?stationTTL:240)))
+   const timer=setTimeout(()=>setTick(t=>t+1),Math.max(1,expires*1000-Date.now()+10))
+   return()=>clearTimeout(timer)
+ },[show,visible])
  const viaPick=request?.startsWith('via')
  const picked=viaPick?via?.[+request.slice(3)]?.point:request==='from'?from:to
  const choosePoint=latlng=>{
@@ -146,8 +154,8 @@ export default function CityMap({route,from,to,via,positions,rt,onToggle,onPick,
      points.push(...path)
      if(walk)line.bindTooltip(l.estimate?'Dojście szacunkowe · linia prosta':'Pieszo')
      if(!walk){
-      const label=((l.op==='SKMT'?'SKM ':'')+(l.line||''))
-      if(l.line)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,kind:l.kind})
+      const label=lineName(l.op,l.line,l.num)
+      if(label)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,kind:l.kind})
       if(l.stops)for(let k=1;k<l.stops.length-1;k++){
        const s=l.stops[k];if(s.skip)continue
        L.circleMarker([s.lat,s.lng],{radius:3.1,fillColor:'white',fillOpacity:1,color:colors[l.kind],weight:2}).bindTooltip(esc(s.name)).addTo(g)
@@ -208,15 +216,16 @@ export default function CityMap({route,from,to,via,positions,rt,onToggle,onPick,
  useEffect(()=>{
    if(!ready)return
    const {vehicles:g,L}=m.current;g.clearLayers()
-   if(show&&!request)for(const v of positions){
+   if(show&&!request)for(const v of visible){
     const fields=vehicleFields(v)
     const html='<dl class="vehicleInfo">'+fields.map(([name,value])=>'<dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd>').join('')+'</dl>'
-    const label=[v.line?'Linia '+v.line:'Pojazd',v.head,v.number].filter(Boolean).join(' · ')
-    L.marker([v.lat,v.lng],{title:label,alt:label,riseOnHover:true,bubblingMouseEvents:false,
-     icon:L.divIcon({className:'veh',iconSize:[40,40],html:'<span>'+esc(v.line||'•')+'</span>'})})
+    const stationTime=v.station&&new Date(v.time*1000).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Warsaw'})
+    const label=[v.station&&'Ostatnia stacja '+v.station+' '+stationTime,v.line?'Linia '+v.line:'Pojazd',v.head,v.number].filter(Boolean).join(' · ')
+    L.marker([v.lat,v.lng],{title:label,alt:label,zIndexOffset:1400,riseOnHover:true,bubblingMouseEvents:false,
+     icon:L.divIcon({className:v.station?'veh stationReport':'veh',iconSize:[v.station?146:Math.max(40,(v.line?.length||0)*10+12),40],html:'<span>'+(v.station?'<small>Ostatnia stacja · '+esc(stationTime)+'</small>':'')+esc(v.line||'•')+'</span>'})})
      .bindPopup(html,{maxWidth:284,minWidth:204,autoPanPaddingTopLeft:[14,72],autoPanPaddingBottomRight:[12,28]}).addTo(g)
    }
- },[ready,positions,show,request])
+ },[ready,visible,show,request])
  useEffect(()=>{
    if(!ready||!pin)return
    const {map,L}=m.current
@@ -227,10 +236,10 @@ export default function CityMap({route,from,to,via,positions,rt,onToggle,onPick,
   {view==='detail'&&<button className="mapBack shadow" onClick={onBack}><ArrowLeft size={19}/>Trasy</button>}
   {!request&&<button className="expandMap shadow square" aria-label={expanded?'Zwiń mapę':'Powiększ mapę'} onClick={onExpand}>{expanded?<Minimize2 size={20}/>:<Maximize2 size={20}/>}</button>}
   <div className="leaf" ref={ref} aria-label="Mapa trasy. Wybierz na niej punkt początkowy lub końcowy."/>
-  <div className="maptools">
-   <button className={'liveToggle shadow '+(show?'on':'')} onClick={onToggle}><Bus size={19}/>Pojazdy na żywo<i/></button>
-   {show&&<div className="rtstate shadow">{positions.length?positions.length+' pojazdów · '+[rt.gd?.fresh?'Gdańsk':'',rt.gps?.fresh?'Gdynia':''].filter(Boolean).join(' i '):'Brak świeżych pozycji GPS'}</div>}
-  </div>
+  {!request&&route?.legs.some(l=>l.op)&&<div className="maptools">
+   <button className={'liveToggle shadow '+(show?'on':'')} aria-pressed={show} onClick={onToggle}><Bus size={19}/>Pojazdy na trasie<i/></button>
+   {show&&!visible.length&&<div className="rtstate shadow" role="status">Brak aktualnych pozycji dla tej trasy</div>}
+  </div>}
   <div className="maplayers"><button title="Zmień mapę" aria-label="Zmień mapę" aria-pressed={street} className={'shadow square '+(street?'dark':'')} onClick={()=>setStreet(!street)}><Layers size={21}/></button></div>
   <div className="mapctrl">
    <button title="Pokaż całą trasę" aria-label="Pokaż całą trasę" className="shadow square" onClick={fit}><Scan size={21}/></button>

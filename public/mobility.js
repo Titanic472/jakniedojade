@@ -32,7 +32,7 @@ export function changeTime(a,b,platform,other,o){
 
 // Resolve only footpaths used by actual itineraries. Replan with the road
 // lengths before returning: a longer footpath can invalidate a connection.
-export async function streetPlan(o,search,getPath,current=()=>true,progress=()=>{}){
+export async function streetPlan(o,search,getPath,current=()=>true,progress=()=>{},preview){
  const roads=o.roads||new Map(),attempted=new Set()
  const start=Date.now()
  let errors=0
@@ -40,11 +40,19 @@ export async function streetPlan(o,search,getPath,current=()=>true,progress=()=>
    if(!current())return
    const optimistic=errors===0&&Date.now()-start<25000&&(o.profile==='extreme'||o.openEnd&&o.mode==='move')
    const result=search({...o,roads,optimistic})
+   if(preview){
+     const verified=result.list.find(r=>!r.legs.some(l=>l.estimate))
+     if(verified){preview(verified,result.active);preview=null}
+   }
    const missing=new Map()
-   for(const r of result.list)for(const l of r.legs){
+   for(const r of result.list){
+    for(const l of r.legs){
      if(l.kind!=='walk'||!l.estimate)continue
      const key=roadKey(l.from,l.to)
      if(!attempted.has(key))missing.set(key,l)
+    }
+    // Resolve the first journey before waiting on unrelated walking legs.
+    if(preview&&missing.size)break
    }
    if(!missing.size)return result
    if(errors>=2||Date.now()-start>25000)return optimistic?search({...o,roads}):result

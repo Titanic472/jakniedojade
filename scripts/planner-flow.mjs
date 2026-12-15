@@ -15,7 +15,7 @@ assert.deepEqual(recentPoints(history,'to','',net.stops),[g,w,s,point])
 assert.deepEqual(recentPoints(history,'from','gdansk gl',net.stops),[g])
 assert.deepEqual(recentPoints([],'to','',net.stops),[])
 
-const fast={...options,profile:'balanced',mode:'fast',walk:0,changes:0,maxTime:0,off:['PR','IC','express'],from:w,to:g}
+const fast={...options,profile:'balanced',mode:'fast',walk:0,changes:0,maxTime:0,off:['PR','IC'],avoid:'R3 R31 RE3 RE31',from:w,to:g}
 let results=makePage(search(net,fast))
 assert.equal(results.list.length,PAGE_SIZE)
 const first=results.list.slice()
@@ -44,7 +44,7 @@ const blank=search(net,{...fast,date:'20280103'})
 assert(!blank.list.length&&blank.next===null)
 
 // The same S1 can go all the way, or connect to a different train in Reda or Gdynia.
-const mixed={...fast,walk:30,changes:5,off:[]}
+const mixed={...fast,walk:30,changes:5,off:[],avoid:''}
 const departures=makePage(search(net,mixed))
 const sameStart=page=>page.list.filter(r=>r.firstRun===first[0].firstRun)
 const branches=sameStart(departures)

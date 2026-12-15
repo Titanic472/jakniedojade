@@ -7,7 +7,7 @@ const start=28800
 assert.equal(stored(start).mode,'bad')
 
 // Existing installations stored filter values without an active mode.
-data.set('jaknie-settings',JSON.stringify({off:['IC'],walkSpeed:4.7}))
+data.set('jaknie-settings',JSON.stringify({off:['IC','express','local'],walkSpeed:4.7}))
 data.set('jaknie-limits-fast',JSON.stringify({changes:null,walk:0,profile:'extreme'}))
 const fast=stored(start,'fast')
 assert.deepEqual(fast.off,['IC'])

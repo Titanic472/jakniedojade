@@ -3,7 +3,7 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {TrainFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower,Database,Map as MapIcon,List,Trash2, Moon,Sun,Monitor,Plus,ArrowUp,ArrowDown,CircleCheck, LifeBuoy, ArrowLeft,PanelLeft,HelpCircle} from 'lucide-react'
 import CityMap from './Map'
 import {pointKey} from './points'
-import {makePage,addPage,updatePage} from './results'
+import {makePage,addPage,addEarlier,updatePage} from './results'
 import {plusDay} from '../public/engine.js'
 import {zone,ft,at,sec,day,iso,dur,km,count,modes,titles,labels,hints,levels,operators,kinds,SymbolMode,Field,ModeSelect,Sheet,TimeSheet,Filters,Strategy,Result,Itinerary} from './ui'
 import {defaults,stored,remember,read,save} from './preferences'
@@ -30,7 +30,7 @@ const identity=o=>[o.mode,pointKey(o.from),pointKey(o.to),o.off.join(),o.profile
 const timeStamp=t=>new Date(t).toLocaleString('pl-PL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:zone})
 const similar=(a,b)=>a.uid===b.uid
 export default function App(){
- const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[show,Show]=useState(false),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
+ const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[show,Show]=useState(true),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
  const [theme,Theme]=useState('system')
  useEffect(()=>{
    const value=read('theme')
@@ -47,11 +47,20 @@ export default function App(){
    return ()=>media.removeEventListener?.('change',sync)
  },[theme])
  const [pin,Pin]=useState(null),[street,Street]=useState(0)
- const sentinel=useRef(),pagePending=useRef(false),returnTop=useRef(null),restore=useRef(false)
+ const anchor=useRef(),refreshDue=useRef(false),refreshPages=useRef([]),pagePending=useRef(false),returnTop=useRef(null),restore=useRef(false)
  const worker=useRef(),seq=useRef(0),qref=useRef(),current=useRef(),toast=useRef(),panel=useRef(),section=useRef(),check=useRef(false),loaded=useRef(false)
  current.current={o,res,idx,track,show,details}
  const date=clock(),r=res?.list[idx],fav=favs.some(f=>identity(f)===identity(o))
  const view=request?'pick':details&&r?'detail':res?'list':'form'
+ useLayoutEffect(()=>{
+   if(anchor.current&&view==='list'&&panel.current){
+     const newest=panel.current.querySelectorAll('.result')[anchor.current-1]
+     // The sticky mobile heading is covered by the panel's scroll-padding.
+     newest?.scrollIntoView({block:'start',behavior:'instant'})
+     if(document.activeElement?.matches?.('.earlier button:focus-visible'))newest?.focus({preventScroll:true})
+   }
+   anchor.current=null
+ },[res,view])
  function clearPending(){
    pagePending.current=false;LoadingMore(false)
  }
@@ -84,7 +93,7 @@ export default function App(){
    if(searchAgain)submit(form,true)
    else change(patch)
  }
- function submit(form,keep=false,quiet=false,monitor=false,append=false){
+ function submit(form,keep=false,quiet=false,monitor=false,append=false,page=null){
    if(!form.from||!form.to){note('Wybierz początek i cel podróży.');return}
    if(form.via?.some(v=>!v.point)){note('Wybierz lub usuń pusty punkt pośredni.');return}
    if(form.via?.length){
@@ -97,43 +106,90 @@ export default function App(){
    const normalized=prepare(form)
    const old=current.current
    const sameStart=pointKey(form.from)===pointKey(old.o.from)
-   const after=append?old.res?.next:quiet&&sameStart?old.res?.list[old.idx]?.after:null
+   const selected=page||(quiet&&sameStart?old.res?.list[old.idx]:null)
+   const before=append==='earlier'?Math.min(...old.res.list.map(r=>r.dt)):append?null:selected?.before??null
+   const after=append&&append!=='earlier'?old.res?.next:append?null:selected?.after??null
    if(quiet&&pagePending.current&&!append)return
-   if(after!=null){
-      normalized.after=after
-      normalized.exclude=old.res.list.filter(x=>append||x.dt<=after).map(x=>x.uid)
+   if(after!=null)normalized.after=after
+   if(before!=null)normalized.before=before
+   if(append||after!=null||before!=null){
+      normalized.exclude=old.res.list.filter(x=>append||x.before!==before||x.after!==after).map(x=>x.uid)
    }
    if(!quiet){
-    clearPending();Request(null);Expand(false);O(form);E('');Street(0);B(true);D(false);T(false);Alt(null);R(null);I(0)
+    clearPending();refreshPages.current=[];refreshDue.current=false;Request(null);Expand(false);O(form);E('');Street(0);B(true);D(false);T(false);Alt(null);R(null);I(0)
     if(keep){
       const arr=[form,...read('history').filter(f=>identity(f)!==identity(form))].slice(0,20)
       save('history',arr);H(arr)
     }
    }
-   qref.current={form,keep,quiet,monitor,append,after:after??null}
-   worker.current.postMessage({type:'plan',id:++seq.current,o:normalized})
+   qref.current={form,keep,quiet,monitor,append,after,before,pending:true}
+   worker.current.postMessage({type:'plan',id:++seq.current,o:normalized,preview:!quiet})
    if(!quiet&&form.date===clock().date)worker.current.postMessage({type:'live'})
  }
- function more(){
+ function more(direction){
    const latest=current.current
-   if(pagePending.current||latest.details||latest.res?.next==null)return
-   pagePending.current=true;LoadingMore(true)
-   submit(latest.o,false,true,false,true)
+   const earlier=direction==='earlier'
+   if(!latest.res||latest.res.partial||latest.details&&direction!=='background')return
+   if(pagePending.current&&!(earlier&&pagePending.current==='background'))return
+   if(earlier?latest.res.noEarlier:latest.res.next==null)return
+   pagePending.current=direction;LoadingMore(direction)
+   submit(latest.o,false,true,false,direction)
  }
  useEffect(()=>{
-   const el=sentinel.current
-   if(!el||view!=='list'||res?.retry||loadingMore||res?.next==null||typeof IntersectionObserver==='undefined')return
-   const observer=new IntersectionObserver(entries=>{
-     if(entries.some(e=>e.isIntersecting))more()
-   },{root:panel.current,rootMargin:'0px 0px 240px 0px'})
-   observer.observe(el)
-   return()=>observer.disconnect()
- },[view,res?.next,res?.retry,loadingMore])
+   if(!res||res.partial||busy||loadingMore||qref.current?.pending)return
+   if(refreshDue.current||check.current){
+     const force=check.current
+     refreshDue.current=false;check.current=false
+     if(force)submit(current.current.o,false,true)
+     else monitorFresh()
+     if(qref.current?.pending)return
+   }
+   if(!track&&refreshPages.current.length){
+     while(refreshPages.current.length){
+       const page=refreshPages.current.shift()
+       if(res.list.some(r=>r.after===page.after&&r.before===page.before)){
+         submit(current.current.o,false,true,false,false,page)
+         return
+       }
+     }
+   }
+   if((view!=='list'&&view!=='detail')||track||res.retry||res.next==null||res.list.length>=30)return
+   const timer=setTimeout(()=>more('background'),120)
+   return()=>clearTimeout(timer)
+ },[view,res,loadingMore,busy,track])
+ function scrollToResults(){
+   requestAnimationFrame(()=>{
+     if(section.current&&panel.current){
+       const phone=window.matchMedia('(max-width: 800px)').matches
+       panel.current.scrollTo({top:phone?0:section.current.offsetTop-12,behavior:phone?'instant':'smooth'})
+     }
+   })
+ }
  function monitorFresh(){
    const {o,res,track,idx}=current.current
    const c=clock()
-   if(!res||!qref.current||pagePending.current||o.date!==c.date||o.start>c.start+10800||o.start<c.start-86400)return
-   if(o.start<c.start-60&&!track)return
+   if(!qref.current)return
+   const offset=o.date===c.date?0:plusDay(o.date,1)===c.date?86400:plusDay(o.date,-1)===c.date?-86400:null
+   if(offset==null)return
+   if(pagePending.current||qref.current.pending){refreshDue.current=true;return}
+   if(!res)return
+   c.start+=offset
+   refreshPages.current=[]
+   if(!track&&res.list.length){
+     // Recalculate all loaded pages with active or previously live trips.
+     // Take the selected page first and keep the other cards usable meanwhile.
+     const seen=new Set()
+     for(const r of [res.list[idx],...res.list]){
+       if(!r||!r.live&&(r.dt>c.start+10800||r.arr<c.start-240))continue
+       const key=r.after+'|'+r.before
+       if(seen.has(key))continue
+       seen.add(key)
+       refreshPages.current.push({after:r.after,before:r.before})
+     }
+     if(refreshPages.current.length)submit(o,false,true,false,false,refreshPages.current.shift())
+     return
+   }
+   if(o.start>c.start+10800)return
    let form=o
    if(track&&res.list[idx]){
     const ride=res.list[idx].legs.find(l=>l.trip&&l.arr>c.start)
@@ -146,7 +202,13 @@ export default function App(){
  useEffect(()=>{
   let w=new Worker('/planner.js',{type:'module'});worker.current=w
   O(initial());H(read('history'));F(read('favorites'))
-  const fail=()=>{clearPending();B(false);if(qref.current?.append){note('Nie udało się dodać odjazdów. Spróbuj ponownie.');R(prev=>prev?{...prev,retry:true}:null);return}E('Nie udało się otworzyć rozkładów. Odśwież stronę, aby spróbować ponownie.')}
+  const fail=()=>{
+    if(qref.current)qref.current.pending=false
+    clearPending();B(false)
+    if(current.current.res?.partial){
+      R(prev=>({...prev,partial:false}));note('Nie udało się dokończyć wyszukiwania. Spróbuj ponownie.');return
+    }
+    if(qref.current?.append){note('Nie udało się dodać odjazdów. Spróbuj ponownie.');R(prev=>prev?{...prev,retry:true}:null);return}E('Nie udało się otworzyć rozkładów. Odśwież stronę, aby spróbować ponownie.')}
   w.onerror=fail
   w.onmessage=({data:d})=>{
     if(d.type==='ready'){
@@ -161,18 +223,26 @@ export default function App(){
     if(d.type==='updated'){
       Stats(d.stats);U('')
       if(d.force)note(d.stats.some(x=>x.error)?'Nie wszystkie źródła odpowiedziały. Sprawdź daty ważności.':'Rozkłady sprawdzone.')
-      if(check.current&&qref.current&&!pagePending.current){check.current=false;submit(current.current.o,false,true)}
+      if(check.current&&qref.current&&!pagePending.current&&!qref.current.pending){check.current=false;submit(current.current.o,false,true)}
     }
     if(d.type==='rt'){P(d.vehicles);RT(d.status);if(d.done)monitorFresh()}
     if(d.type==='alerts')A(d.alerts)
     if(d.type==='failed'&&(!d.id||d.id===seq.current))fail()
     if(d.type==='streets'&&d.id===seq.current)Street(d.n)
+    if(d.type==='first'&&d.id===seq.current&&qref.current?.pending&&!qref.current.quiet){
+      R({...makePage(d),partial:true});I(0);scrollToResults()
+    }
     if(d.type==='results'&&d.id===seq.current){
-      const {form,keep,quiet,monitor,append,after}=qref.current,old=current.current
+      qref.current.pending=false
+      const {form,keep,quiet,monitor,append,after,before}=qref.current,old=current.current
       B(false)
       if(append){
          if(old.res){
-           const updated=addPage(old.res,d)
+           const earlier=append==='earlier'
+           const updated=earlier?addEarlier(old.res,d,before):addPage(old.res,d)
+           if(earlier&&d.list.length&&panel.current&&!old.details){
+             anchor.current=updated.list.length-old.res.list.length
+           }
            I(Math.max(0,updated.list.findIndex(x=>x.uid===old.res.list[old.idx]?.uid)))
            R({...updated,retry:false})
          }
@@ -185,17 +255,16 @@ export default function App(){
          Alt({data:makePage(d),form,invalid:!updated});return
        }
       }
-      const result=quiet&&old.res?updatePage(old.res,d,after):makePage(d)
-      const selected=quiet&&old.res?.list[old.idx]?result.list.findIndex(x=>similar(x,old.res.list[old.idx])):result.list.findIndex(x=>x.recommended)
+      const result=quiet&&old.res?updatePage(old.res,d,after,before):makePage(d)
+      if(old.details&&old.res?.partial&&!result.list.some(x=>x.uid===old.res.list[0].uid)){
+        // The first verified journey can fall outside the final ranked batch.
+        result.list.unshift(old.res.list[0])
+      }
+      const selected=(quiet||old.details)&&old.res?.list[old.idx]?result.list.findIndex(x=>similar(x,old.res.list[old.idx])):result.list.findIndex(x=>x.recommended)
       I(Math.max(0,selected));R(result)
       if(old.details&&selected<0){D(false);T(false);note('Rozkład się zmienił. Wybierz połączenie jeszcze raz.')}
       if(!result.list.length)D(false)
-      if(keep&&!quiet)requestAnimationFrame(()=>{
-        if(section.current&&panel.current){
-          const phone=window.matchMedia('(max-width: 800px)').matches
-          panel.current.scrollTo({top:phone?0:section.current.offsetTop-12,behavior:phone?'instant':'smooth'})
-        }
-      })
+      if(keep&&!quiet&&!old.res?.partial&&!old.details)scrollToResults()
     }
   }
   const timer=setInterval(()=>{
@@ -243,7 +312,7 @@ export default function App(){
    }
    Request(null);Expand(false)
  }
- function setTrack(b){T(b);Alt(null);if(b){worker.current.postMessage({type:'live',force:true});note(o.date===date.date?'Śledzenie działa, gdy karta jest otwarta.':'Sprawdzanie połączenia rozpocznie się w dniu podróży.')}}
+ function setTrack(b){refreshPages.current=[];T(b);Alt(null);if(b){worker.current.postMessage({type:'live',force:true});note(o.date===date.date?'Śledzenie działa, gdy karta jest otwarta.':'Sprawdzanie połączenia rozpocznie się w dniu podróży.')}}
  return <main className={'view-'+view+(expanded?' fullMap':'')}>
   <header><button className="brand" onClick={edit} aria-label="JAKNIE – planer"><img src="/favicon.svg" alt="" width="43" height="43"/><span>JAKNIE</span></button>
    <div className="region"><MapPin size={18}/>Trójmiasto i okolice</div>
@@ -290,9 +359,17 @@ export default function App(){
       <div className="between"><h2>{res.list.length?'Propozycje tras':'Brak połączeń'}{res.list.length>0&&<span>{res.list.length}</span>}</h2><button className="save" onClick={setFav} title="Zapisz w ulubionych"><Heart size={19} fill={fav?'currentColor':'none'}/>{fav?'Zapisano':'Zapisz'}</button></div>
       {missing.length>0&&<button className="alert" onClick={()=>M('data')}><TriangleAlert size={18}/>Brak rozkładu na ten dzień · {missing.map(x=>sources[x.src]).join(', ')}</button>}
       {res.roadFailed&&<p className="note">Część tras drogowych jest niedostępna.</p>}
+      {r&&!res.partial&&<div className="later earlier" aria-live="polite">
+       {res.noEarlier?<span>Brak wcześniejszych połączeń w ciągu 24 godzin.</span>:
+        <button disabled={!!loadingMore&&loadingMore!=='background'} onClick={()=>more('earlier')}>
+         {loadingMore==='earlier'?<LoaderCircle className="spin" size={19}/>:<ArrowUp size={18}/>}
+         {loadingMore==='earlier'?'Szukam wcześniejszych odjazdów…':'Pokaż wcześniejsze połączenia'}
+        </button>}
+      </div>}
       {res.list.map((x,i)=><Result key={x.uid} r={x} o={prepare(o)} selected={idx===i} open={()=>showDetail(i)}/>)}
-      {r&&<div ref={sentinel} className="later" aria-live="polite">
-       {res.next!=null?<button disabled={loadingMore} onClick={more}>{loadingMore?<LoaderCircle className="spin" size={19}/>:<ChevronDown size={19}/>}{loadingMore?'Szukam późniejszych odjazdów…':res.retry?'Spróbuj ponownie':'Pokaż późniejsze połączenia'}</button>:
+      {r&&<div className="later" aria-live="polite">
+       {res.partial||loadingMore==='background'?<span><LoaderCircle className="spin" size={18}/> Szukam kolejnych tras…</span>:
+        res.next!=null?<button disabled={!!loadingMore} onClick={()=>more('later')}>{loadingMore==='later'?<LoaderCircle className="spin" size={19}/>:<ArrowDown size={18}/>}{loadingMore==='later'?'Szukam późniejszych odjazdów…':'Pokaż późniejsze połączenia'}</button>:
         <span>To już wszystkie znalezione trasy w tym przedziale.</span>}
       </div>}
       {!r&&<div className="empty"><Route size={36}/><b>{o.mode==='bad'?'Nawet naokoło się nie da.':o.mode==='move'?'W tym oknie czasowym jest za ciasno.':'Nie znaleźliśmy pasującego kursu.'}</b><p>Spróbuj zmienić czas podróży lub wybrać więcej przewoźników.</p><button onClick={()=>M('filters')}>Zmień filtry</button></div>}
@@ -300,7 +377,7 @@ export default function App(){
      </div>}
     </>}
    </aside>
-   <CityMap route={r} via={via} from={o.from} to={o.to} stops={stops} positions={positions} rt={rt} view={view} expanded={expanded}
+   <CityMap route={r} via={via} from={o.from} to={o.to} stops={stops} positions={positions} view={view} expanded={expanded}
       onExpand={()=>Expand(!expanded)} onBack={backToList} show={show}
       onToggle={()=>{Show(!show);if(!show)worker.current.postMessage({type:'live',force:true})}}
       pin={pin} pinSet={Pin} onPick={pick} request={request} focus={focus} locate={which=>locate(which)}/>
@@ -319,15 +396,15 @@ export default function App(){
    <p className="note">Zapis tylko w tej przeglądarce. Po wybraniu trasy z przeszłości sprawdzimy te same godziny na dzisiaj.</p>
   </Sheet>}
   {modal==='help'&&<Sheet title="Podróżuj, jak Ci się nie śniło." close={close}>{modes.map((k,i)=><div key={k} className="tip"><SymbolMode i={i}/><div><b>{titles[i]}</b><p>{hints[i]}</p></div></div>)}
-   <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Przewiń listę do końca, aby sprawdzić późniejsze odjazdy.</p><p>Ekstremalnie szybki wariant dopuszcza przesiadkę bez zapasu na tym samym przystanku lub peronie. Przy zmianie peronu domyślnie liczymy 2 minuty. Na innym przystanku uwzględniamy dystans i Twoje tempo. Sprawdź ryzyko przed wyjściem.</p>
+   <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Na górze listy znajdziesz wcześniejsze odjazdy, a na dole późniejsze.</p><p>Ekstremalnie szybki wariant dopuszcza przesiadkę bez zapasu na tym samym przystanku lub peronie. Przy zmianie peronu domyślnie liczymy 2 minuty. Na innym przystanku uwzględniamy dystans i Twoje tempo. Sprawdź ryzyko przed wyjściem.</p>
    <details><summary>Prywatność wyszukiwania</summary><p>Wpisany adres wysyłamy do usługi Photon. Żeby wyznaczyć drogę, przekazujemy współrzędne początku i końca odcinka do routing.openstreetmap.de.</p></details>
    <button className="textbtn" onClick={()=>M('data')}>Sprawdź źródła danych</button></Sheet>}
   {modal==='data'&&<Sheet title="Rozkłady i dane na żywo" close={close} footer={<button className="primary" disabled={!!update} onClick={()=>{U('rail');worker.current.postMessage({type:'refresh',force:true});worker.current.postMessage({type:'live',force:true})}}><RefreshCw size={18} className={update?'spin':''}/>{update?'Sprawdzam · '+sources[update]:'Sprawdź aktualizacje'}</button>}>
    <p>Przy otwarciu strony i co 4 godziny aktywności sprawdzamy, czy zmieniły się rozkłady. Zmienione pliki pobierają się automatycznie. Pełny zestaw to około 71 MB.</p>
    {stats.map(s=><div key={s.src} className="dbRow"><b>{sources[s.src]}</b><span>{day(s.first)} – {day(s.last)}</span><small>Pobrano {timeStamp(s.date)} · {s.stops} przystanków</small><small>{s.error?'Nie udało się sprawdzić nowej wersji. Używamy ostatniego poprawnego pliku.':s.checked?'Sprawdzono '+timeStamp(s.checked):'Oczekuje na sprawdzenie'}</small></div>)}
    <h3>Dane w czasie rzeczywistym</h3>
-   {Object.entries({trains:'Kolej · prognozy',gd:'Gdańsk · GPS i prognozy',ga:'Gdynia · prognozy',gps:'Gdynia · GPS'}).map(([k,v])=><div className="dbRow" key={k}><b>{v}</b><span>{rt[k]?.fresh&&Date.now()/1000-rt[k].time<240?timeStamp(rt[k].time*1000):'Brak świeżych danych'}</span></div>)}
-   <p className="note">Po 4 minutach od publikacji pomijamy nieświeże prognozy. Dane na żywo dotyczą tylko dopasowanych kursów. Dla MZK Wejherowo dostępny jest rozkład planowy. Numer peronu pochodzi z rozkładu kolejowego.</p>
+   {Object.entries({trains:'Kolej · czasy przejazdu',gd:'Gdańsk · GPS i prognozy',ga:'Gdynia · prognozy',gps:'Gdynia · GPS'}).map(([k,v])=><div className="dbRow" key={k}><b>{v}</b><span>{rt[k]?.fresh&&Date.now()/1000-rt[k].time<240?timeStamp(rt[k].time*1000):'Brak świeżych danych'}</span></div>)}
+   <p className="note">Po 4 minutach od publikacji pomijamy nieświeże prognozy. Dane na żywo dotyczą tylko dopasowanych kursów. Dla MZK Wejherowo dostępny jest rozkład planowy. Na kolei pokazujemy ostatnią potwierdzoną stację, jeśli pomiar ma mniej niż 12 minut. Numer peronu pochodzi z rozkładu kolejowego.</p>
    <h3>Komunikaty ZTM Gdańsk</h3>{alerts.length?alerts.map((a,i)=><p key={i}>{a}</p>):<p className="note">Brak pobranych komunikatów. Sprawdź informacje u przewoźnika.</p>}
    <h3>Źródła i zakres</h3>
    <p className="credits"><a href="https://www.ztm.gda.pl/otwarty_ztm">Zarząd Transportu Miejskiego w Gdańsku</a> · <a href="https://www.otwartedane.gdynia.pl/">ZDM Gdynia / ZKM</a> (CC BY). <a href="https://www.plk-sa.pl/klienci-i-kontrahenci/api-otwarte-dane">PKP Polskie Linie Kolejowe S.A.</a> · <a href="https://mkuran.pl/gtfs/">Mikołaj Kuranowski</a> (GTFS kolei i MZK Wejherowo, aktualizacje kolejowe CC BY 4.0). Dane przetworzone na potrzeby planera.</p><p className="credits"><a href="https://www.pks.gdansk.pl/wp-content/uploads/2026/10/854-856-Remontowy-02112026.pdf">PKS Gdańsk 854 i 856</a> · wybrane kursy i przystanki między Gdańskiem a Kolbudami z tabeli od 02.11.2026. Sprawdzamy numer wydania. Po zmianie tabela wymaga ponownego importu. Zakres zależy od opublikowanych kursów. Nie obejmuje wszystkich linii prywatnych i gminnych. Mapa regionalna © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL), OpenFreeMap i OpenMapTiles. Trasy drogowe OSRM, adresy Photon.</p>

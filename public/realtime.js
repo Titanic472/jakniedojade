@@ -26,6 +26,21 @@ function parse(buf,fn) {
 function obj(b){const o={};if(b)parse(b,(k,v)=>o[k]=v);return o}
 const string=b=>b?utf.decode(b):''
 const fresh=(time,now,ttl=240)=>time&&now-time<=ttl&&time-now<=90
+// Convert the feed's absolute timestamps to the same clock as GTFS stop_times.
+// Cache the Warsaw offset by UTC hour, including the two local clock changes.
+const zone=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw',hour:'2-digit',hourCycle:'h23'})
+const offsets=new Map()
+export function serviceSeconds(epoch,date){
+ const h=Math.floor(epoch/3600)
+ if(!offsets.has(h))offsets.set(h,(Number(zone.format(epoch*1000))-h%24+24)%24*3600)
+ return epoch+offsets.get(h)-Date.UTC(+date.slice(0,4),+date.slice(4,6)-1,+date.slice(6))/1000
+}
+export function eventDelay(u,key,date,planned){
+ if(!u||u.noData||u.skip)return
+ const epoch=u[key+'t']
+ if(epoch>0)return serviceSeconds(epoch,date)-planned
+ if(Number.isFinite(u[key]))return u[key]
+}
 export function decode(data,valid,now=Date.now()/1000){
  const trips={},vehicles=[]
  let time=0
@@ -48,8 +63,10 @@ export function decode(data,valid,now=Date.now()/1000){
      }else if(n===4)ts=v
      else if(n===5)delay=v|0
      else if(n===2&&id&&(!valid||valid.has(id))){
-       const st=obj(v),a=obj(st[2])[1],d=obj(st[3])[1]
-       const u={time:obj(st[2])[2]??obj(st[3])[2],a:a===undefined?undefined:a|0,d:d===undefined?undefined:d|0,skip:st[5]===1,noData:st[5]===2}
+       const st=obj(v),a=obj(st[2]),d=obj(st[3])
+       const u={at:a[2],dt:d[2],aConfirmed:a[3]===0,dConfirmed:d[3]===0,
+         a:a[1]===undefined?undefined:a[1]|0,d:d[1]===undefined?undefined:d[1]|0,
+         skip:st[5]===1,noData:st[5]===2}
        if(st[1]!==undefined)stops[st[1]]=u
        if(st[4])stops['s'+string(st[4])]=u
      }
@@ -62,7 +79,7 @@ export function gdynia(data,now=Date.now()/1000){
  const time=+data.header.timestamp,trips={},vehicles=[]
  if(fresh(time,now))for(const e of data.entity){
    const v=e.vehicle,d=e.trip_update
-   if(!e.is_deleted&&v?.position&&fresh(+v.timestamp||time,now))vehicles.push([v.position.latitude,v.position.longitude,v.trip?.route_id,v.trip?.trip_id,+v.timestamp||time,{
+   if(!e.is_deleted&&v?.position&&fresh(+v.timestamp||time,now))vehicles.push([v.position.latitude,v.position.longitude,v.trip?.route_id||v.trip?.trip_id?.split('_')[0],v.trip?.trip_id,+v.timestamp||time,{
      number:v.vehicle?.label||v.vehicle?.id,operator:v.vehicle?.operator_name,speed:v.position.speed,
      seq:v.current_stop_sequence,stop:v.stop_id,stopped:v.current_status==='STOPPED_AT'||v.current_status===1,
      start:v.trip?.start_time,date:v.trip?.start_date}])
@@ -70,7 +87,7 @@ export function gdynia(data,now=Date.now()/1000){
    const t=d.trip,route=t.trip_id?.split('_')[0],start=t.start_time?.split(':').reduce((a,b)=>a*60+Number(b),0)
    if(!route||!t.start_date||start===undefined)continue
    const id=route+'_'+start+'@'+t.start_date,stops={}
-   for(const s of d.stop_time_update||[])stops['s'+s.stop_id]={time:Number(s.arrival?.time??s.departure?.time),a:s.arrival?.delay,d:s.departure?.delay,skip:s.schedule_relationship==='SKIPPED',noData:s.schedule_relationship==='NO_DATA'}
+   for(const s of d.stop_time_update||[])stops['s'+s.stop_id]={at:Number(s.arrival?.time),dt:Number(s.departure?.time),a:s.arrival?.delay,d:s.departure?.delay,skip:s.schedule_relationship==='SKIPPED',noData:s.schedule_relationship==='NO_DATA'}
    const entry={stops,cancel:['CANCELED','DELETED'].includes(t.schedule_relationship),delay:d.delay}
    if(trips[id])trips[id].ambiguous=true
    else trips[id]=entry

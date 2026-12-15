@@ -10,7 +10,13 @@ const modeKeys=['changes','walk','maxTime','minTime','minChanges','maxKm','maxWa
 const subset=(o,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,o[k]]))
 
 export function read(key){
- try{return JSON.parse(localStorage.getItem('jaknie-'+key))||[]}catch{return []}
+ try{
+   const data=JSON.parse(localStorage.getItem('jaknie-'+key))||[]
+   for(const entry of Array.isArray(data)?data:[data]){
+     if(Array.isArray(entry?.off))entry.off=entry.off.filter(k=>k!=='local'&&k!=='express')
+   }
+   return data
+ }catch{return []}
 }
 export function save(key,d){
  try{localStorage.setItem('jaknie-'+key,JSON.stringify(d));return true}catch{return false}

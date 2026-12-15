@@ -102,11 +102,11 @@ aside{position:relative;flex:0 0 clamp(427px,33.5vw,494px);min-width:0;backgroun
 .result.chosen{box-shadow:0 0 0 1px #1e1e22;border-color:#1e1e22}
 .result:hover:not(.chosen){border-color:#93939f}
 .times{font-size:1.25rem;font-weight:800;letter-spacing:-.045em;line-height:1.3}
-.times span{font-weight:520;color:#696b76}
+.times>.dash{font-weight:520;color:#696b76}
 sup{font-size:.8rem}
 .badgeRow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .badge{color:white;background:var(--c);border-radius:7px;display:inline-flex;align-items:center;font-size:.83rem;letter-spacing:-.015em;gap:4px;font-weight:760;line-height:1.4;padding:4px 7px;white-space:nowrap}
-.badge em{font-size:.77rem;font-style:normal;padding-left:5px;border-left:1px solid #ffffff80}
+
 .badge.walk{color:#51525e;background:#f1f2f5}
 .chev{color:#9a9da7}
 .meta{font-size:.875rem}
@@ -459,7 +459,7 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
 }
 :root[data-theme=dark] :is(body,header,aside,.phoneJourney,.dialogBody,dialog,.view-form aside){background:var(--bg)}
 :root[data-theme=dark] :is(.brand,.sheetHead,.pickPrompt,.pickPrompt svg:first-child,.square,.liveToggle,.profile,.edit input,.when button,.mapBack,.expandMap,.swap){color:var(--ink)}
-:root[data-theme=dark] :is(.region,.strategy.bad .between span,.results h2 span,.suggest>small,.times span,summary,.titleRow button){color:var(--dim)}
+:root[data-theme=dark] :is(.region,.strategy.bad .between span,.results h2 span,.suggest>small,.times>.dash,summary,.titleRow button){color:var(--dim)}
 :root[data-theme=dark] :is(input:not([type=range]),select,option,.field,.viaRow .field,.field.open,.swap,.suggest,.result,.alternative,.pick,.pickPrompt,.liveToggle,.rtstate,.square,.zoom,.mapMsg,.expandMap,.mapBack,.maplayers button,.leaflet-popup-content-wrapper,.leaflet-popup-tip,.leaflet-tooltip){background:var(--card);border-color:var(--edge);color:var(--ink)}
 :root[data-theme=dark] :is(.field input,.profile select,.zoom button){background:transparent}
 :root[data-theme=dark] :is(.region,.when button,.results,.actions button,.chooseRow,.bottom,.dbRow,.tip,.saved){border-color:var(--line)}
@@ -491,3 +491,25 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
 :root[data-theme=dark] .veh span{background:#143631;border-color:#68daad;color:#b8ffe6}
 :root[data-theme=dark] .place:after{background:var(--bg)}
 :root[data-theme=dark] aside{scrollbar-color:var(--edge) transparent}
+
+.times{display:inline-flex;align-items:flex-end;column-gap:.32em;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.eventTime{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.28;white-space:nowrap;font-variant-numeric:tabular-nums}
+.eventTime del{color:#bd252e;font-size:.84em;font-weight:690;text-decoration-thickness:1.6px}
+.onTime{color:#00734d;font-weight:800}
+:root[data-theme=dark] .onTime{color:#62e8aa}
+:root[data-theme=dark] .eventTime del{color:#ff898d}
+.place b{flex-basis:94px;font-size:.88rem;letter-spacing:-.03em}
+.place:after{left:76px}
+.leg:before{left:81px}
+.legContent,.platform{margin-left:98px}
+.veh.stationReport span{border-style:dashed;line-height:1.2;min-height:40px}
+.stationReport small{font-weight:620;font-size:.72rem}
+@media(max-width:800px){
+ .fullMap.view-detail .rtstate{display:block;position:absolute;top:54px;right:0;width:max-content;max-width:70vw}
+ .place b{font-size:.83rem}
+ .times{font-size:1.1rem}
+}
+.results{overflow-anchor:none}
+.result{scroll-margin-top:12px}
+.later.earlier{margin:12px 0}
+.later>span,.later>button{display:flex;align-items:center;justify-content:center;gap:8px}
