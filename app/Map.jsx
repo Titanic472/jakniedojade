@@ -2,8 +2,9 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Bus, Plus,Minus,LocateFixed,Scan,Layers,MapPin,Maximize2,Minimize2,ArrowLeft,X} from 'lucide-react'
 
+import {vehicleFields} from '../public/vehicles.js'
 import {mapPoint} from './points'
-const esc=s=>String(s||'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[k])
+const esc=s=>String(s??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[k])
 export const colors={train:'#6840ed',long:'#d43c79',bus:'#167be8',trolley:'#008777',tram:'#ed6141',walk:'#4c4a59',taxi:'#ac6404',car:'#2467db',scooter:'#0a8262',bike:'#0a8262'}
 
 let loading
@@ -76,8 +77,10 @@ function base(L,map,[tiles,places,refs]){
  labels();map.on('moveend zoomend resize',labels)
  return {grid,layer,labels}
 }
-export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
+export default function CityMap({route,from,to,via,positions,rt,onToggle,onPick,show,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
  const ref=useRef(), m=useRef(), callback=useRef(),[ready,readySet]=useState(false),[street,setStreet]=useState(false),[fault,setFault]=useState(false)
+ const viaPick=request?.startsWith('via')
+ const picked=viaPick?via?.[+request.slice(3)]?.point:request==='from'?from:to
  const choosePoint=latlng=>{
    const point=mapPoint(latlng,stops)
    if(request){
@@ -141,6 +144,7 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
     const line=L.polyline(path,{weight:wide?(walk?7:10):walk?4:6,color:wide?'white':colors[l.kind],opacity:wide?.94:1,dashArray:walk?'1,8':undefined,lineCap:'round',lineJoin:'round',interactive:!wide}).addTo(g)
     if(!wide){
      points.push(...path)
+     if(walk)line.bindTooltip(l.estimate?'Dojście szacunkowe · linia prosta':'Pieszo po OSM')
      if(!walk){
       const label=((l.op==='SKMT'?'SKM ':'')+(l.line||''))
       if(l.line)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,kind:l.kind})
@@ -153,6 +157,12 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
      }
     }
    })
+   for(const [i,v] of (via||[]).entries()){
+     if(!v.point)continue
+     const pos=[v.point.lat,v.point.lng]
+     points.push(pos)
+     marker(pos,'<div class="endpoint waypoint"><b>'+(i+1)+'</b></div>',900)
+   }
    m.current.bounds=points.length?L.latLngBounds(points):null
    if(!request||!map.getSize().x)fit()
    else map.invalidateSize({animate:false,pan:false})
@@ -171,7 +181,7 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
      const flip=map.latLngToContainerPoint(pos).x>map.getSize().x*.5
      marker(pos,'<div class="endpoint '+(i?'finish':'start')+(flip?' flip':'')+'"><b>'+(i?'B':'A')+'</b><span>'+esc(p.name)+'</span></div>',1000+i)
    }
- },[ready,from,to,route,view,request,expanded])
+ },[ready,from,to,via,route,view,request,expanded])
  useEffect(()=>{
    if(!ready)return
    const map=m.current.map
@@ -179,13 +189,13 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
    const frame=requestAnimationFrame(()=>{
      map.invalidateSize({animate:false,pan:false})
      if(!request)fit()
-     else if(!(request==='from'?from:to)){
+     else if(!picked){
        const other=request==='from'?to:from
        const area=[[54.315,18.19],[54.635,18.72]]
        if(other)area.push([other.lat,other.lng])
        map.fitBounds(area,{paddingTopLeft:[25,103],paddingBottomRight:[50,36],animate:false})
      }else{
-       const point=request==='from'?from:to
+       const point=picked
        map.setView([point.lat,point.lng],Math.max(map.getZoom(),13),{animate:false})
      }
    })
@@ -198,8 +208,13 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
  useEffect(()=>{
    if(!ready)return
    const {vehicles:g,L}=m.current;g.clearLayers()
-   if(show&&!request)for(const [x,y,line,id,ts,src] of positions){
-    L.marker([x,y],{icon:L.divIcon({className:'veh',iconSize:[32,24],html:'<span>'+esc(line||'•')+'</span>'})}).bindTooltip(esc(src)+' · '+new Date(ts*1000).toLocaleTimeString('pl-PL',{timeZone:'Europe/Warsaw'})).addTo(g)
+   if(show&&!request)for(const v of positions){
+    const fields=vehicleFields(v)
+    const html='<dl class="vehicleInfo">'+fields.map(([name,value])=>'<dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd>').join('')+'</dl>'
+    const label=[v.line?'Linia '+v.line:'Pojazd',v.head,v.number].filter(Boolean).join(' · ')
+    L.marker([v.lat,v.lng],{title:label,alt:label,riseOnHover:true,bubblingMouseEvents:false,
+     icon:L.divIcon({className:'veh',iconSize:[40,40],html:'<span>'+esc(v.line||'•')+'</span>'})})
+     .bindPopup(html,{maxWidth:284,minWidth:204,autoPanPaddingTopLeft:[14,72],autoPanPaddingBottomRight:[12,28]}).addTo(g)
    }
  },[ready,positions,show,request])
  useEffect(()=>{
@@ -224,13 +239,13 @@ export default function CityMap({route,from,to,positions,rt,onToggle,onPick,show
   </div>
   {fault&&<div className="mapMsg">Mapa uliczna niedostępna. Widok regionalny.</div>}
   {request&&<div className="pickPrompt shadow" role="status">
-    <MapPin size={22}/><div><b>{request==='from'?'Gdzie zaczynasz?':'Dokąd jedziesz?'}</b>
+    <MapPin size={22}/><div><b>{viaPick?'Gdzie po drodze?':request==='from'?'Gdzie zaczynasz?':'Dokąd jedziesz?'}</b>
     <small>Dotknij mapy, żeby wybrać punkt</small></div>
     <button aria-label="Anuluj wybór punktu" onClick={()=>onPick(null,null)}><X size={23}/></button>
   </div>}
   {pin&&!request&&<div className="pick shadow"><div><MapPin size={20}/><span>{pin.name}</span><button aria-label="Zamknij" onClick={()=>pinSet(null)}><X size={22}/></button></div>
     <section>{['from','to'].map((k,i)=><button key={k} onClick={()=>{onPick(k,pin);pinSet(null)}}><b>{i?'B':'A'}</b>{i?'Tu wysiadam':'Tu zaczynam'}</button>)}</section>
   </div>}
-  <div className="attr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a> · <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a></div>
+  <div className="attr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">Popraw mapę</a> · <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a></div>
  </div>
 }

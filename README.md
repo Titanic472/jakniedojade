@@ -1,6 +1,6 @@
 # JAKNIE
 
-Prywatna wersja webowa do testów tras po Trójmieście i okolicach. Interfejs React / Vinext, serwerowe trasy HTTP na Cloudflare Worker, wyszukiwanie w osobnym Web Workerze. Do działania wymagane jest wsparcie DecompressionStream, współczesna przeglądarka i JavaScript.
+Wersja webowa do testów tras po Trójmieście i okolicach. Interfejs React / Vinext, serwerowe trasy HTTP na Cloudflare Worker, wyszukiwanie w osobnym Web Workerze. Do działania wymagane jest wsparcie DecompressionStream, współczesna przeglądarka i JavaScript.
 
 ## Uruchomienie
 
@@ -12,7 +12,7 @@ Uruchom node scripts/check.mjs w katalogu głównym. Regresja dotyczy wersji GTF
 
 ## Dane i odświeżanie
 
-- lib/feeds.js zawiera dozwolone adresy źródłowe. Serwer pośredniczy w pobieraniu danych i zapytaniach do Photon oraz OSRM. Współrzędne są wysyłane do OSRM tylko dla opcjonalnych odcinków drogowych.
+- lib/feeds.js zawiera dozwolone adresy źródłowe. Serwer pośredniczy w pobieraniu danych i zapytaniach do Photon oraz OSRM. Aplikacja wysyła do routing.openstreetmap.de współrzędne końców odcinków pieszych oraz wybranych odcinków drogowych. Wyłączenie chodzenia i transportu indywidualnego zatrzymuje te zapytania. Usługa publiczna nadaje się do testów przy niewielkim obciążeniu. Przy większym ruchu skonfiguruj własny serwer OSRM w app/api/road/route.js.
 - public/compiler.js czyta ZIP, calendar_dates, trasy, kursy, czasy i geometrie. Obsługuje konkretne cztery źródła z kalendarzem w calendar_dates.txt. Pozycje pociągów ograniczono geograficznie do regionu. Perony i tory są przypisane do postoju. Godziny powyżej 24 są zachowane.
 - node scripts/timetable.mjs pobiera pliki i buduje migawkę dla nowych użytkowników. Opcjonalny katalog wejściowy z polish_trains.zip, gtfs.zip, gtfsgoogle.zip i wejherowo.zip umożliwia import offline.
 - Przeglądarka po uruchomieniu, wznowieniu karty i w trakcie używania sprawdza aktualność co cztery godziny. Po zmianie ETag lub Last-Modified pobiera archiwum, sprawdza rozmiar i spójność, kompiluje graf i buforuje źródło w IndexedDB. Brak połączenia nie usuwa ostatniego poprawnego pliku. Każdy kurs musi mieć kalendarz na konkretny dzień.
@@ -22,12 +22,41 @@ Uruchom node scripts/check.mjs w katalogu głównym. Regresja dotyczy wersji GTF
 
 ## Zasady wyszukiwania
 
-Graf czasowy jest indeksowany wg odjazdu dla aktywnych dni. Każda runda rozszerza warianty o kolejny pojazd. Osobne funkcje oceniają przyjazd z ryzykiem, absurd i czas w ruchu. Przeszukiwanie wiązkowe zachowuje zróżnicowanie przestrzenne. Nie gwarantuje optimum globalnego. Horyzont jednego zapytania wynosi dobę. Unikanie powtórzeń wykorzystuje pary sąsiednich miejsc, na głównej linii kolejowej także odcinki pomijane przez pociągi szybsze.
+Graf czasowy jest indeksowany wg odjazdu dla aktywnych dni. Każda runda rozszerza warianty o kolejny pojazd. Osobne funkcje oceniają przyjazd z ryzykiem, absurd i czas w ruchu. Przeszukiwanie wiązkowe zachowuje zróżnicowanie przestrzenne. Nie gwarantuje optimum globalnego. Domyślnie okno wyszukiwania wynosi dobę. Dłuższy podany limit rozszerza okno w granicach rozkładów i może znacznie zwiększyć zużycie pamięci przeglądarki. Unikanie powtórzeń wykorzystuje pary sąsiednich miejsc, na głównej linii kolejowej także odcinki pomijane przez pociągi szybsze.
 
-Przejścia są szacowane z odległości, mnożnika 1,35, prędkości 1,18 m/s i buforów na zmianę peronu lub pojazdu. Nie gwarantują dostępności przejścia w terenie. Transport indywidualny to oszacowanie na podstawie OSRM, bez zamawiania pojazdu i informacji o jego dostępności. Śledzenie jest związane z otwartą kartą. Ocena terminu i ryzyka jest heurystyczna. Lokalna historia pomiarów obejmuje ostatnich 30 odczytów, do 7 dni. Nie jest pełną statystyką punktualności.
+Wariant ekstremalny uzupełnia listę alternatyw o przeszukiwanie odjazdów do najlepszego znalezionego przyjazdu. Uwzględnia wyprzedzanie kursów, dostępność peronów, odwołania, dojścia i ograniczenia. Kryteriami są kolejno czas przyjazdu, liczba przesiadek i preferencje linii. Unikane linie są wykluczane. Bez terminu w trybie ruchu przy tym samym czasie przyjazdu silnik minimalizuje oczekiwanie po wyjściu, a dalej preferuje późniejsze wyjście. Przedziały z terminem nadal wykorzystują funkcję punktującą czas w ruchu.
+
+Przejścia między przystankami są wyszukiwane do 500 m w linii prostej. Dojścia początkowe i końcowe obejmują przystanki w promieniu 730 m od przystanku lub 1600 m od wskazanego punktu. OSRM sprawdza odcinki znalezionych tras. Po ustaleniu długości silnik przelicza czasy i połączenia. Domyślne prędkości to 5 km/h i 15 km/h. Dwa kolejne błędy lub upływ budżetu 25 s przerywają zlecanie nowych zapytań pieszych. Niepotwierdzone dojścia korzystają z odległości pomnożonej przez 1,25 i są podpisane jako szacunkowe. W obrębie jednej stacji dane peronów zastępują nieznaną geometrię wewnętrzną. Dla tej samej platformy i przystanku domyślny zapas wynosi 0 min w wariancie ekstremalnym lub 1 min w pozostałych, przy nieznanym lub zmienionym peronie 2 min. Dla innych przystanków obowiązuje czas marszu. Indywidualne ustawienie zastępuje globalne, także przy wartości 0.
+
+Wyszukiwanie przez punkty pośrednie rozwija do pięciu dojazdów na etap i uwzględnia czasy pobytu. Limity są sprawdzane dla połączonej podróży. Dla trasy złożonej, ścisłych ograniczeń lub niepełnej geometrii możliwe jest pominięcie lepszego wariantu. Brak zapasu może oznaczać ryzykowną przesiadkę.
+
+Transport indywidualny to oszacowanie na podstawie OSRM, bez zamawiania pojazdu i informacji o jego dostępności. Śledzenie jest związane z otwartą kartą. Ocena terminu i ryzyka jest heurystyczna. Lokalna historia pomiarów obejmuje ostatnich 30 odczytów, do 7 dni. Nie jest pełną statystyką punktualności.
 
 ## Wyszukiwarka i kolejne odjazdy
 
 Formularz zaczyna z pustymi polami. Podpowiedzi pochodzą z maksymalnie 20 wyszukiwań w bieżącej przeglądarce. Wybranie mapy z pola przypisuje wskazany punkt bezpośrednio do tego pola. Dotknięcie mapy poza tym trybem otwiera wybór początku lub celu. W promieniu 18 m od przystanku używany jest najbliższy przystanek.
 
 Wyniki są ładowane partiami po 12, jeśli rozkład na to pozwala. W trybie najszybszym liczy się rzeczywisty moment wyjścia, z uwzględnieniem dojścia do pojazdu. Późniejsze kursy tej samej linii mają odrębne identyfikatory. Połączenia z tej samej minuty mogą rozszerzyć partię. W pozostałych trybach każda partia zachowuje własną punktację. Następna zaczyna się po najpóźniejszym wyjściu widocznym w poprzedniej. Testy poleceniem node scripts/planner-flow.mjs obejmują historię punktów, odjazdy SKM, brak powtórzeń, odświeżanie i przejście przez północ.
+
+## Porównanie z Jakdojade
+
+Poniższe wyniki JAKNIE pochodzą z dołączonej migawki GTFS i testu `node scripts/arrival.mjs`. Do odtworzenia wybierz 15 grudnia 2026, czas Warszawy, profil ekstremalny, 5 przesiadek, 30 min pieszo, wszystkie linie i przewoźników, bez pojazdów indywidualnych. Porównuj te same stacje kolejowe oraz kategorie pociągów, także dalekobieżne. Test działa bez bieżących prognoz. W trakcie testów aplikacji zapisz też daty rozkładów i ewentualne opóźnienia. Kolumna Jakdojade jest przeznaczona do ręcznego uzupełnienia.
+
+| Początek | Cel | Szukaj od | Przyjazd JAKNIE | Linie | Jakdojade |
+| --- | --- | --- | --- | --- | --- |
+| Wejherowo | Gdańsk Główny | 08:00 | 09:06:30 | S1, EIP | — |
+| Gdańsk Główny | Gdynia Główna | 08:00 | 08:33 | TLK | — |
+| Reda | Gdańsk Port Lotniczy | 07:25 | 08:50 | S1, IC, S2 | — |
+| Gdańsk Port Lotniczy | Wejherowo | 08:45 | 10:00 | S2, IC | — |
+
+Pozostałe testy uruchom w katalogu projektu po instalacji zależności.
+
+```sh
+node scripts/settings.mjs
+node scripts/planner-flow.mjs
+node scripts/check.mjs
+node scripts/live-check.mjs
+node --import tsx scripts/times.jsx
+```
+
+Dane syntetyczne w scripts/toy.mjs służą wyłącznie testom regresji. Testy celowo sprawdzają też późniejszy kurs tej samej linii, odwołanie, utraconą przesiadkę przy dłuższej drodze OSM i zachowanie w razie braku geometrii. Ustawienia są przechowywane lokalnie w przeglądarce. Motyw zmienisz ikoną ekranu, słońca lub księżyca w górnym pasku.

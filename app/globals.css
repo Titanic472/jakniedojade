@@ -421,3 +421,77 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
  .view-detail:not(.fullMap) aside{width:55%;margin-top:0;border-radius:0}
  .view-detail:not(.fullMap) .attr{bottom:0}
 }
+.roadHint{display:block;color:var(--dim);font-size:.875rem;line-height:1.55;margin-top:12px}
+.places .swap{top:58px}
+.places .swap.withVia{top:27px}
+.addVia{justify-self:start;min-height:44px;color:#5133b1;font-size:.925rem}
+.viaRow{background:var(--soft);border-radius:14px}
+.viaRow .field{background:white}
+.viaControls,.viaControls label{display:flex;align-items:center;gap:4px}
+.viaControls{padding:3px 4px 3px 12px}
+.viaControls label{font-size:.875rem;flex:1}
+.viaControls input{width:62px;padding:8px;font-size:1rem}
+.viaControls button{width:44px;height:44px;border-radius:9px}
+.viaControls button:disabled{opacity:.32;cursor:default}
+.viaNote{display:grid;gap:4px;padding:12px 14px;background:var(--soft);margin-top:8px;border-radius:12px;font-size:.94rem}
+.viaNote span{color:var(--dim)}
+@media(max-width:800px){.view-form .places .swap{top:56px}.view-form .places .swap.withVia{top:26px}.choice input{font-size:1rem;height:46px}}
+.stop time,.stopTimes{font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.55}
+.stopTimes{display:inline-grid;gap:2px;color:var(--ink);font-weight:680}
+.stop{align-items:baseline;line-height:1.55}
+.stop>span:last-child{overflow-wrap:anywhere}
+.endpoint.waypoint{border-radius:50%;padding:4px}
+.endpoint.waypoint b{background:#d7cafe}
+.veh{display:grid;align-items:center}
+.veh span{padding-inline:3px}
+.leaf .leaflet-popup-content{margin:18px 22px 16px 16px}
+.leaf .leaflet-popup-close-button{font-size:21px;width:28px;height:28px;color:var(--dim)}
+.vehicleInfo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px 10px;margin:0;font:600 .875rem/1.35 Manrope,sans-serif}
+.vehicleInfo dt{color:var(--dim);font-size:.875rem}
+.vehicleInfo dd{margin:0;text-align:right;font-weight:770;overflow-wrap:anywhere;color:var(--ink)}
+.themeOptions{display:grid;gap:9px}
+.themeOptions button{min-height:50px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;justify-content:start;gap:13px}
+.themeOptions button[aria-pressed=true]{border-color:var(--ink);background:var(--soft);box-shadow:0 0 0 1px var(--ink)}
+.themeOptions button svg:nth-child(2){margin-left:auto}
+@media(min-width:801px){.themeButton{height:44px;width:36px}nav{gap:20px}}
+@media(max-width:365px){header{padding-inline:10px;gap:4px}.brand{font-size:1.25rem;gap:5px}.brand img{width:30px;height:30px}nav button{width:38px}.viaControls{padding-left:5px}.viaControls label{font-size:.8rem}.viaControls input{width:52px}}
+@media(max-width:470px){.stop{display:grid;gap:2px}.stopTimes{display:flex;flex-wrap:wrap;gap:6px 12px}.stop time{font-size:.875rem}.stop>span:last-child{font-size:.91rem}}
+:root[data-theme=dark]{
+ color-scheme:dark;
+ --ink:#f3f4fa;--dim:#b3b9c9;--line:#393f4e;--soft:#252a35;--violet:#baa5ff;
+ --bg:#14171e;--card:#1b1f29;--focus:#333a4a;--edge:#454c5f;
+}
+:root[data-theme=dark] :is(body,header,aside,.phoneJourney,.dialogBody,dialog,.view-form aside){background:var(--bg)}
+:root[data-theme=dark] :is(.brand,.sheetHead,.pickPrompt,.pickPrompt svg:first-child,.square,.liveToggle,.profile,.edit input,.when button,.mapBack,.expandMap,.swap){color:var(--ink)}
+:root[data-theme=dark] :is(.region,.strategy.bad .between span,.results h2 span,.suggest>small,.times span,summary,.titleRow button){color:var(--dim)}
+:root[data-theme=dark] :is(input:not([type=range]),select,option,.field,.viaRow .field,.field.open,.swap,.suggest,.result,.alternative,.pick,.pickPrompt,.liveToggle,.rtstate,.square,.zoom,.mapMsg,.expandMap,.mapBack,.maplayers button,.leaflet-popup-content-wrapper,.leaflet-popup-tip,.leaflet-tooltip){background:var(--card);border-color:var(--edge);color:var(--ink)}
+:root[data-theme=dark] :is(.field input,.profile select,.zoom button){background:transparent}
+:root[data-theme=dark] :is(.region,.when button,.results,.actions button,.chooseRow,.bottom,.dbRow,.tip,.saved){border-color:var(--line)}
+:root[data-theme=dark] :is(.profile select,.profile option){color:var(--ink)}
+:root[data-theme=dark] :is(.modes button:not(.selected),.later button,.alternative button,.results h2 span,.suggest .chooseRow,.suggest .chooseRow button,.pick section button,.badge.walk,.bar){background:var(--soft);color:var(--ink)}
+:root[data-theme=dark] :is(.modes button.selected,.tip svg,.toast,nav b,.when b,.maplayers button.dark){color:#14171e}
+:root[data-theme=dark] .maplayers button.dark{background:var(--ink)}
+:root[data-theme=dark] :is(.circle:hover,.square:hover,.saved:hover,.hovered,.suggest button:hover,.when button:hover,.liveToggle:hover,.later button:hover,.viaControls button:hover){color:var(--ink);background:var(--focus)}
+:root[data-theme=dark] :is(.addVia,.textbtn,a,button:not(.selected):not(.primary):not(.rescue):hover){color:#c3b4ff}
+:root[data-theme=dark] .destination .pointIcon svg{fill:var(--ink);stroke:var(--ink)}
+:root[data-theme=dark] .destination .pointIcon svg circle{stroke:var(--bg);fill:var(--bg)}
+:root[data-theme=dark] .primary{background:var(--main);color:#17181e!important}
+:root[data-theme=dark] .primary:hover{background:#ffe375}
+:root[data-theme=dark] .result.chosen{box-shadow:0 0 0 1px #baa5ff;border-color:#baa5ff}
+:root[data-theme=dark] :is(.mark,.quip){background:#352c51;color:#dbcbff}
+:root[data-theme=dark] :is(.mark.fast,.quip.fast,.verdict,.track){background:#153d36;color:#a6f2d5}
+:root[data-theme=dark] :is(.mark.bad,.quip.bad,.platform){background:#473912;color:#ffe786}
+:root[data-theme=dark] :is(.warn,.alert,.low){color:#ffbd90!important}
+:root[data-theme=dark] :is(.alert,.low){background:#48291f}
+:root[data-theme=dark] .toggle input{accent-color:#bdaaff}
+:root[data-theme=dark] .attr{background:#171923e8}
+:root[data-theme=dark] :is(.mapbox,.mapbox .leaflet-container,.leaf){background:#171b20}
+/* Only base tiles (including the regional canvas) change colour. Markers,
+   line colours, accessible popups and labels keep their independent contrast. */
+:root[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) saturate(.82) brightness(1.15)}
+:root[data-theme=dark] .carto span{color:#d5dce7;text-shadow:0 1px 3px #090e14,0 -1px 2px #090e14}
+:root[data-theme=dark] .carto .sea{color:#acd5fd}
+:root[data-theme=dark] .carto .road{background:#312e23;border-color:#6b6045;color:#ffdd97}
+:root[data-theme=dark] .veh span{background:#143631;border-color:#68daad;color:#b8ffe6}
+:root[data-theme=dark] .place:after{background:var(--bg)}
+:root[data-theme=dark] aside{scrollbar-color:var(--edge) transparent}

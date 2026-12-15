@@ -1,13 +1,29 @@
 'use client'
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {TrainFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower,Database,Map as MapIcon,List,Trash2, CircleCheck, LifeBuoy, ArrowLeft,PanelLeft,HelpCircle} from 'lucide-react'
+import {TrainFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower,Database,Map as MapIcon,List,Trash2, Moon,Sun,Monitor,Plus,ArrowUp,ArrowDown,CircleCheck, LifeBuoy, ArrowLeft,PanelLeft,HelpCircle} from 'lucide-react'
 import CityMap from './Map'
 import {pointKey} from './points'
 import {makePage,addPage,updatePage} from './results'
 import {plusDay} from '../public/engine.js'
 import {zone,ft,at,sec,day,iso,dur,km,count,modes,titles,labels,hints,levels,operators,kinds,SymbolMode,Field,ModeSelect,Sheet,TimeSheet,Filters,Strategy,Result,Itinerary} from './ui'
-const base={bad:{level:2,changes:2,maxTime:120,minChanges:0,minTime:0,walk:30,off:[],personal:[],profile:'why',maxWait:0,maxKm:0,noRepeat:true},fast:{changes:5,maxTime:0,profile:'balanced',noRepeat:false},move:{changes:999,maxTime:0,profile:'motion',noRepeat:false}}
-const defaults=mode=>({...base.bad,...base[mode],mode})
+const base={bad:{level:2,changes:2,maxTime:120,minChanges:0,minTime:0,walk:30,off:[],personal:[],profile:'why',maxWait:0,maxKm:0,noRepeat:true},fast:{changes:5,maxTime:0,profile:'balanced',noRepeat:false},move:{changes:null,openEnd:true,maxTime:0,profile:'motion',noRepeat:false}}
+const defaults=mode=>({...base.bad,...base[mode],mode,transfer:{},walkSpeed:5,bikeSpeed:15,prefer:'',avoid:''})
+const globalKeys=['transfer','walkSpeed','bikeSpeed','prefer','avoid','off','personal']
+const modeKeys=['changes','walk','maxTime','minTime','minChanges','maxKm','maxWait','noRepeat','profile','level']
+const subset=(o,keys)=>Object.fromEntries(keys.map(k=>[k,o[k]]))
+function stored(mode){
+ return {...defaults(mode),...read('settings'),...read('limits-'+mode)}
+}
+function remember(o){
+ save('settings',subset(o,globalKeys))
+ save('limits-'+o.mode,subset(o,modeKeys))
+}
+const noVia=[]
+const viaKey=k=>k?.startsWith('via')
+function setPoint(o,k,p){
+ if(!viaKey(k))return {[k]:p}
+ return {via:o.via.map((entry,i)=>i===+k.slice(3)?{...entry,point:p}:entry)}
+}
 function clock(){
  const d=new Date(),date=d.toLocaleDateString('sv-SE',{timeZone:zone}).replaceAll('-',''),time=d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit',timeZone:zone})
  return {date,start:sec(time)}
@@ -17,18 +33,33 @@ function initial(){
  if(c.start>=21*3600)c.date=plusDay(c.date,1)
  if(c.start>=21*3600||c.start<6*3600)c.start=8*3600
  else c.start=Math.ceil(c.start/900)*900
- return {...defaults('bad'),...c,end:(c.start+5*3600)%86400,deadline:false,from:null,to:null}
+ return {...stored('bad'),via:[],...c,end:(c.start+5*3600)%86400,deadline:false,from:null,to:null}
 }
 const sources={rail:'Kolej · PKP PLK',ZTM:'ZTM Gdańsk',ZKM:'ZKM Gdynia',MZK:'MZK Wejherowo',PKS:'PKS Gdańsk · fragment'}
 const prepare=o=>({...o,end:o.end<=o.start?o.end+86400:o.end})
-const identity=o=>[o.mode,pointKey(o.from),pointKey(o.to),o.off.join(),o.profile].join('|')
+const identity=o=>[o.mode,pointKey(o.from),pointKey(o.to),o.off.join(),o.profile,...(o.via||[]).map(v=>pointKey(v.point)+'@'+v.minutes)].join('|')
 const timeStamp=t=>new Date(t).toLocaleString('pl-PL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:zone})
 const similar=(a,b)=>a.uid===b.uid
 function read(key){try{return JSON.parse(localStorage.getItem('jaknie-'+key))||[]}catch{return []}}
 function save(key,d){try{localStorage.setItem('jaknie-'+key,JSON.stringify(d))}catch{}}
 export default function App(){
  const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[show,Show]=useState(false),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
- const [pin,Pin]=useState(null)
+ const [theme,Theme]=useState('system')
+ useEffect(()=>{
+   const value=read('theme')
+   if(['system','light','dark'].includes(value))Theme(value)
+ },[])
+ useEffect(()=>{
+   const media=window.matchMedia('(prefers-color-scheme: dark)')
+   function sync(){
+     const dark=theme==='dark'||theme==='system'&&media.matches
+     document.documentElement?.setAttribute('data-theme',dark?'dark':'light')
+   }
+   sync()
+   media.addEventListener?.('change',sync)
+   return ()=>media.removeEventListener?.('change',sync)
+ },[theme])
+ const [pin,Pin]=useState(null),[street,Street]=useState(0)
  const sentinel=useRef(),pagePending=useRef(false),returnTop=useRef(null),restore=useRef(false)
  const worker=useRef(),seq=useRef(0),qref=useRef(),current=useRef(),toast=useRef(),panel=useRef(),section=useRef(),check=useRef(false),loaded=useRef(false)
  current.current={o,res,idx,track,show,details}
@@ -62,8 +93,13 @@ export default function App(){
  }
  function submit(form,keep=false,quiet=false,monitor=false,append=false){
    if(!form.from||!form.to){note('Wybierz początek i cel podróży.');return}
-   if(form.from.src===form.to.src&&form.from.key===form.to.key&&form.mode==='fast'){note('Jesteś już na miejscu. Wybierz inny cel.');return}
-   if(form.minChanges>form.changes||form.maxTime&&form.minTime>form.maxTime){note('Sprawdź minimalne i maksymalne wartości w filtrach.');return}
+   if(form.via?.some(v=>!v.point)){note('Wybierz lub usuń pusty punkt pośredni.');return}
+   if(form.via?.length){
+     const path=[form.from,...form.via.map(v=>v.point),form.to]
+     if(path.some((p,i)=>i&&pointKey(p)===pointKey(path[i-1]))){note('Dwa kolejne miejsca są takie same. Sprawdź punkty pośrednie.');return}
+   }
+   if(!form.via?.length&&form.from.src===form.to.src&&form.from.key===form.to.key&&form.mode==='fast'){note('Jesteś już na miejscu. Wybierz inny cel.');return}
+   if(form.changes!=null&&form.minChanges>form.changes||form.maxTime&&form.minTime>form.maxTime){note('Sprawdź minimalne i maksymalne wartości w filtrach.');return}
    if(!worker.current||!loaded.current){note('Jeszcze moment, wczytuję rozkłady.');return}
    const normalized=prepare(form)
    const old=current.current
@@ -75,7 +111,7 @@ export default function App(){
       normalized.exclude=old.res.list.filter(x=>append||x.dt<=after).map(x=>x.uid)
    }
    if(!quiet){
-    clearPending();Request(null);Expand(false);O(form);E('');B(true);D(false);T(false);Alt(null);R(null);I(0)
+    clearPending();Request(null);Expand(false);O(form);E('');Street(0);B(true);D(false);T(false);Alt(null);R(null);I(0)
     if(keep){
       const arr=[form,...read('history').filter(f=>identity(f)!==identity(form))].slice(0,20)
       save('history',arr);H(arr)
@@ -108,7 +144,7 @@ export default function App(){
    let form=o
    if(track&&res.list[idx]){
     const ride=res.list[idx].legs.find(l=>l.trip&&l.arr>c.start)
-    if(ride&&ride.dt<c.start)form={...o,from:ride.to,start:Math.ceil(ride.arr/60)*60+5*60,mode:'fast',profile:'balanced',minTime:0,minChanges:0,maxTime:0}
+    if(ride&&ride.dt<c.start)form={...o,from:ride.to,start:ride.arr+60*(o.transfer?.global??(o.profile==='extreme'?0:1)),mode:'fast',via:(o.via||[]).filter((_,i)=>res.list[idx].viaStops?.[i]?.arr>ride.arr),profile:o.mode==='fast'?o.profile:'balanced',minTime:0,minChanges:0,maxTime:0}
     else if(c.start>o.start)form={...o,start:c.start}
     if(pointKey(form.from)===pointKey(o.to))return
    }
@@ -137,11 +173,16 @@ export default function App(){
     if(d.type==='rt'){P(d.vehicles);RT(d.status);if(d.done)monitorFresh()}
     if(d.type==='alerts')A(d.alerts)
     if(d.type==='failed'&&(!d.id||d.id===seq.current))fail()
+    if(d.type==='streets'&&d.id===seq.current)Street(d.n)
     if(d.type==='results'&&d.id===seq.current){
       const {form,keep,quiet,monitor,append,after}=qref.current,old=current.current
       B(false)
       if(append){
-         R(prev=>prev?{...addPage(prev,d),retry:false}:null)
+         if(old.res){
+           const updated=addPage(old.res,d)
+           I(Math.max(0,updated.list.findIndex(x=>x.uid===old.res.list[old.idx]?.uid)))
+           R({...updated,retry:false})
+         }
          clearPending()
          return
       }
@@ -187,18 +228,25 @@ export default function App(){
      const p={name:'Moja lokalizacja',src:'point',key:coords.latitude+','+coords.longitude,lat:coords.latitude,lng:coords.longitude}
      if(p.lat<54.06||p.lat>54.83||p.lng<17.73||p.lng>19.05){note('Poza obszarem wyszukiwania. Wybierz punkt w regionie.');return}
      Msg('')
-     if(rescue){const f={...o,...defaults('fast'),off:o.off,personal:o.personal,from:p,...clock()};if(!f.to){change(f);note('Podaj cel podróży.')}else submit(f,true)}
-     else{change({[which]:p});Focus(p)}
+     if(rescue){const f={...o,...stored('fast'),...subset(o,globalKeys),from:p,...clock()};if(!f.to){change(f);note('Podaj cel podróży.')}else submit(f,true)}
+     else{change(setPoint(o,which,p));Focus(p)}
    },()=>note('Brak dostępu do GPS. Wybierz punkt ręcznie na mapie.'),{timeout:10000,maximumAge:20000})
  }
  const close=()=>M('')
  const isMove=o.mode==='move',isFast=o.mode==='fast'
- const countOff=o.off.length+o.personal.length
+ const countOff=o.off.length+o.personal.length+Number(!!o.avoid)+Number(!!o.prefer)
+ const via=o.via||noVia
+ function viaMove(i,delta){
+    const changed=via.slice(),item=changed.splice(i,1)[0]
+    changed.splice(i+delta,0,item)
+    change({via:changed})
+ }
+ const field=k=><Field key={k} which={k} value={viaKey(k)?via[+k.slice(3)]?.point:o[k]} stops={stops} history={history} set={p=>change(setPoint(o,k,p))} locate={()=>locate(k)} pick={()=>{if(pin)pick(k,pin);else{Msg('');Request(k);Expand(false)}}}/>
  const missing=stats.filter(s=>res&&!res.active.includes(s.src)&&!o.off.includes(s.src))
  function pick(k,p){
    if(k&&p){
-     Pin(null);change({[k]:p})
-     note((k==='from'?'Start · ':'Cel · ')+p.name)
+     Pin(null);change(setPoint(o,k,p))
+     note((viaKey(k)?'Po drodze · ':k==='from'?'Start · ':'Cel · ')+p.name)
    }
    Request(null);Expand(false)
  }
@@ -206,7 +254,7 @@ export default function App(){
  return <main className={'view-'+view+(expanded?' fullMap':'')}>
   <header><button className="brand" onClick={edit} aria-label="JAKNIE – planer"><img src="/favicon.svg" alt="" width="43" height="43"/><span>JAKNIE</span></button>
    <div className="region"><MapPin size={18}/>Trójmiasto i okolice</div>
-   <nav><button aria-label="Ulubione" onClick={()=>M('favorites')}><Heart size={20}/><span>Ulubione</span></button><button aria-label="Historia" onClick={()=>M('history')}><History size={21}/><span>Historia</span></button><i/><button className="data" onClick={()=>M('data')} aria-label="Rozkłady i dane na żywo" title="Rozkłady i dane na żywo"><Database size={19}/><span>Rozkłady</span>{alerts.length>0&&<b>{alerts.length}</b>}</button><button className="help" onClick={()=>M('help')} aria-label="Pomoc"><CircleHelp size={22}/></button></nav>
+   <nav><button aria-label="Ulubione" onClick={()=>M('favorites')}><Heart size={20}/><span>Ulubione</span></button><button aria-label="Historia" onClick={()=>M('history')}><History size={21}/><span>Historia</span></button><i/><button className="data" onClick={()=>M('data')} aria-label="Rozkłady i dane na żywo" title="Rozkłady i dane na żywo"><Database size={19}/><span>Rozkłady</span>{alerts.length>0&&<b>{alerts.length}</b>}</button><button className="themeButton" aria-label="Motyw" title="Motyw" onClick={()=>M('theme')}>{theme==='dark'?<Moon size={20}/>:theme==='light'?<Sun size={21}/>:<Monitor size={21}/>}</button><button className="help" onClick={()=>M('help')} aria-label="Pomoc"><CircleHelp size={22}/></button></nav>
   </header>
   <div className="workspace">
    <aside ref={panel}>
@@ -219,18 +267,31 @@ export default function App(){
         <button onClick={()=>M('filters')} aria-label="Filtry"><SlidersHorizontal size={21}/></button>
       </div>}
       <div className="plan">
-      <ModeSelect mode={o.mode} set={mode=>{if(mode!==o.mode)change({...defaults(mode),off:o.off,personal:o.personal,deadline:false})}} help={()=>M('help')}/>
+      <ModeSelect mode={o.mode} set={mode=>{if(mode!==o.mode)change({...stored(mode),...subset(o,globalKeys),deadline:false})}} help={()=>M('help')}/>
       <div className="places">
-        {['from','to'].map(k=><Field key={k} which={k} value={o[k]} stops={stops} history={history} set={p=>change({[k]:p})} locate={()=>locate(k)} pick={()=>{if(pin)pick(k,pin);else{Msg('');Request(k);Expand(false)}}}/>)}
-        <button aria-label="Zamień miejsca" title="Zamień miejsca" className="swap" onClick={()=>change({from:o.to,to:o.from})}><ArrowUpDown size={20} strokeWidth={2.25}/></button>
+        {field('from')}
+        {via.map((v,i)=><div key={i} className="viaRow">
+          {field('via'+i)}
+          <div className="viaControls">
+           <label>Pobyt (min)<input type="number" inputMode="numeric" min="0" placeholder="0" value={v.minutes||''} onChange={e=>change({via:via.map((a,j)=>j===i?{...a,minutes:Math.max(0,Math.floor(+e.target.value))}:a)})}/></label>
+           <button aria-label={'Przenieś punkt '+(i+1)+' wyżej'} disabled={!i} onClick={()=>viaMove(i,-1)}><ArrowUp size={18}/></button>
+           <button aria-label={'Przenieś punkt '+(i+1)+' niżej'} disabled={i===via.length-1} onClick={()=>viaMove(i,1)}><ArrowDown size={18}/></button>
+           <button aria-label={'Usuń punkt '+(i+1)} onClick={()=>change({via:via.filter((_,j)=>i!==j)})}><Trash2 size={17}/></button>
+          </div>
+        </div>)}
+        {field('to')}
+        <button aria-label="Zamień miejsca" title="Zamień miejsca" className={'swap'+(via.length?' withVia':'')} onClick={()=>change({from:o.to,to:o.from,via:via.slice().reverse()})}><ArrowUpDown size={20} strokeWidth={2.25}/></button>
+        <button className="addVia" onClick={()=>change({via:[...via,{point:null,minutes:0}]})}><Plus size={17}/>Dodaj punkt pośredni</button>
       </div>
       <div className="when">
-       <button className="date" onClick={()=>M('time')}><CalendarDays size={18}/>{o.date===date.date?'Dzisiaj':o.date===plusDay(date.date,1)?'Jutro':o.date?day(o.date).slice(0,5):'Data'}<i/><Clock3 size={18}/>{at(o.start)}{(isMove||isFast&&o.deadline)?'–'+at(o.end):''}<ChevronDown size={16}/></button>
+       <button className="date" onClick={()=>M('time')}><CalendarDays size={18}/>{o.date===date.date?'Dzisiaj':o.date===plusDay(date.date,1)?'Jutro':o.date?day(o.date).slice(0,5):'Data'}<i/><Clock3 size={18}/>{at(o.start)}{(isMove&&!o.openEnd||isFast&&o.deadline)?'–'+at(o.end):''}<ChevronDown size={16}/></button>
        <button onClick={()=>M('filters')}><SlidersHorizontal size={18}/>Filtry{countOff>0&&<b>{countOff}</b>}</button>
       </div>
-      <Strategy o={o} change={change}/>
+      <Strategy o={o} change={p=>{remember({...o,...p});change(p)}}/>
+      {isMove&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>{o.openEnd?'Dodaj godzinę przyjazdu':'Na miejscu do '+at(o.end)}</button>}
       {isFast&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>Zdążę czy nie? {o.deadline?'Do '+at(o.end):'Podaj godzinę przyjazdu'}</button>}
-      <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
+      <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy&&street?'Sprawdzam dojścia · '+street:busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
+      {!res&&!o.off.includes('walk')&&<small className="roadHint">Dojścia po mapie OSM · współrzędne odcinków trafiają do routing.openstreetmap.de</small>}
       {!res&&!error&&<p className="wink">{o.mode==='bad'?['','Trochę naokoło. Tak dla sportu.','Po co prosto, skoro można z przesiadką?','Cel ten sam. Tylko dzień jakby krótszy.','Pożegnaj się z wolnym popołudniem.'][o.level]:o.mode==='fast'?'Budzik przegrał? Jeszcze jest szansa.':'Bilet okresowy sam się nie wykorzysta.'}</p>}
      </div>
      {error&&<div className="empty">{error}<button onClick={()=>location.reload()}>Odśwież</button></div>}
@@ -249,23 +310,27 @@ export default function App(){
      {!res&&!busy&&!error&&<div className="tip"><SymbolMode i={modes.indexOf(o.mode)}/><div><b>{titles[modes.indexOf(o.mode)]}</b><p>{hints[modes.indexOf(o.mode)]}</p></div></div>}
     </>}
    </aside>
-   <CityMap route={r} from={o.from} to={o.to} stops={stops} positions={positions} rt={rt} view={view} expanded={expanded}
+   <CityMap route={r} via={via} from={o.from} to={o.to} stops={stops} positions={positions} rt={rt} view={view} expanded={expanded}
       onExpand={()=>Expand(!expanded)} onBack={backToList} show={show}
       onToggle={()=>{Show(!show);if(!show)worker.current.postMessage({type:'live',force:true})}}
       pin={pin} pinSet={Pin} onPick={pick} request={request} focus={focus} locate={which=>locate(which)}/>
    {alt&&<div className="alternative shadow"><b>{alt.invalid?'Sprawdź zmieniony plan':'Zmiana czasu przejazdu'}</b><p>{alt.data.list[0]?'Nowa propozycja od '+alt.form.from.name+' · przyjazd '+at(alt.data.list[0].arr):'Nie znaleziono alternatyw.'}</p><button onClick={()=>{O(alt.form);R(alt.data);I(0);D(false);T(false);Alt(null);Expand(false)}}>Zobacz wyniki</button><button onClick={()=>Alt(null)}>Zamknij</button></div>}
   </div>
   {msg&&<div role="status" className="toast">{msg}</div>}
+  {modal==='theme'&&<Sheet title="Motyw" close={close}><div className="themeOptions">
+    {[['system','Systemowy',Monitor],['light','Jasny',Sun],['dark','Ciemny',Moon]].map(([key,title,Icon])=>
+     <button key={key} aria-pressed={theme===key} onClick={()=>{Theme(key);save('theme',key)}}><Icon size={20}/>{title}{theme===key&&<Check size={19}/>}</button>)}
+   </div><p className="note">Motyw obejmuje też mapę. W trybie systemowym zmienia się razem z ustawieniem urządzenia.</p></Sheet>}
   {modal==='time'&&<TimeSheet o={o} now={date.start} today={date.date} close={close} apply={v=>{change(v);close()}}/>}
-  {modal==='filters'&&<Filters o={o} defaults={defaults(o.mode)} apply={v=>{if(res&&window.matchMedia('(max-width: 800px)').matches)submit(v,true);else change(v);close()}} close={close}/>}
+  {modal==='filters'&&<Filters o={o} defaults={defaults(o.mode)} apply={v=>{remember(v);if(res&&window.matchMedia('(max-width: 800px)').matches)submit(v,true);else change(v);close()}} close={close}/>}
   {['history','favorites'].includes(modal)&&<Sheet title={modal==='history'?'Historia wyszukiwań':'Ulubione trasy'} close={close}>
-   {(modal==='history'?history:favs).map((s,i)=><div className="saved" key={i}><button onClick={()=>{close();Expand(false);submit({...s,date:s.date<date.date?date.date:s.date},true)}}><b>{s.from.name} – {s.to.name}</b><small>{labels[modes.indexOf(s.mode)]} · {day(s.date)} · {at(s.start)}</small></button><button aria-label="Usuń" onClick={()=>{const a=(modal==='history'?history:favs).filter((_,j)=>i!==j);save(modal,a);(modal==='history'?H:F)(a)}}><Trash2 size={18}/></button></div>)}
+   {(modal==='history'?history:favs).map((s,i)=><div className="saved" key={i}><button onClick={()=>{close();Expand(false);submit({...defaults(s.mode),...s,via:s.via||[],date:s.date<date.date?date.date:s.date},true)}}><b>{[s.from,...(s.via||[]).map(v=>v.point),s.to].map(p=>p.name).join(' – ')}</b><small>{labels[modes.indexOf(s.mode)]} · {day(s.date)} · {at(s.start)}</small></button><button aria-label="Usuń" onClick={()=>{const a=(modal==='history'?history:favs).filter((_,j)=>i!==j);save(modal,a);(modal==='history'?H:F)(a)}}><Trash2 size={18}/></button></div>)}
    {!(modal==='history'?history:favs).length&&<div className="empty"><Heart size={30}/><p>{modal==='history'?'Tu trafią Twoje podróże. Nawet te, które skończyły się na kanapie.':'Przy propozycjach tras wybierz „Zapisz”, by wrócić tu do swoich ustawień.'}</p></div>}
    <p className="note">Zapis tylko w tej przeglądarce. Po wybraniu trasy z przeszłości sprawdzimy te same godziny na dzisiaj.</p>
   </Sheet>}
   {modal==='help'&&<Sheet title="Podróżuj, jak Ci się nie śniło." close={close}>{modes.map((k,i)=><div key={k} className="tip"><SymbolMode i={i}/><div><b>{titles[i]}</b><p>{hints[i]}</p></div></div>)}
-   <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Przewiń listę do końca, aby sprawdzić późniejsze odjazdy.</p><p>Planer przeszukuje ograniczoną liczbę wariantów. Przesiadki na tej samej stacji mają co najmniej 2 minuty na tym samym peronie lub 5½ minuty przy zmianie peronu. Na dojście do innego przystanku doliczamy czas pieszy i bufor.</p>
-   <p className="note">Wyszukiwanie adresów korzysta z Photon (OpenStreetMap), któremu przekazywany jest wpisany tekst. Szacowane czasy przejścia nie uwzględniają wszystkich przeszkód terenowych.</p>
+   <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Przewiń listę do końca, aby sprawdzić późniejsze odjazdy.</p><p>Ekstremalnie szybki wariant dopuszcza przesiadkę bez zapasu na tym samym przystanku lub peronie. Przy zmianie peronu domyślnie liczymy 2 minuty. Na innym przystanku uwzględniamy dystans i Twoje tempo. Sprawdź ryzyko przed wyjściem.</p>
+   <p className="note">Wyszukiwanie adresów korzysta z Photon (OpenStreetMap), któremu przekazywany jest wpisany tekst. Trasy piesze i drogowe korzystają z OSRM. Współrzędne odcinków wysyłamy do routing.openstreetmap.de. Gdy nie uda się potwierdzić dojścia, oznaczamy je jako szacunkowe. Taki odcinek może nie uwzględniać przeszkód.</p>
    <button className="textbtn" onClick={()=>M('data')}>Sprawdź źródła danych</button></Sheet>}
   {modal==='data'&&<Sheet title="Rozkłady i dane na żywo" close={close} footer={<button className="primary" disabled={!!update} onClick={()=>{U('rail');worker.current.postMessage({type:'refresh',force:true});worker.current.postMessage({type:'live',force:true})}}><RefreshCw size={18} className={update?'spin':''}/>{update?'Sprawdzam · '+sources[update]:'Sprawdź aktualizacje'}</button>}>
    <p>Przy otwarciu strony i co 4 godziny aktywności sprawdzamy, czy zmieniły się rozkłady. Zmienione pliki pobierają się automatycznie. Pełny zestaw to około 71 MB.</p>

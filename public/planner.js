@@ -1,3 +1,5 @@
+import {vehicleInfo} from './vehicles.js'
+import {roadKey,roadLeg,streetPlan} from './mobility.js'
 import {network,search,distance,clean} from './engine.js'
 import {compile} from './compiler.js'
 import {decode,gdynia} from './realtime.js'
@@ -89,7 +91,15 @@ async function refresh(force){
 function liveStatus(){
  const now=Date.now()/1000
  for(const [key,value] of Object.entries(statuses))if(now-value.time>240)value.fresh=false
- return {status:statuses,vehicles:Object.values(positions).flat().filter(p=>now-p[4]<240)}
+ const vehicles=[]
+ for(const [key,src,updates] of [['gd','ZTM','gd'],['gps','ZKM','ga'],['trains','rail','trains']]){
+   const db=net.sets.find(d=>d.src===src)
+   const trips=statuses[updates]?.fresh?live[src]:{}
+   for(const p of positions[key]||[])if(now-p[4]<240&&Number.isFinite(p[0])&&Number.isFinite(p[1])){
+     vehicles.push(vehicleInfo(db,p,trips))
+   }
+ }
+ return {status:statuses,vehicles}
 }
 async function realtime(force=false){
  if(fetching||!net||!force&&Date.now()-recent<44000)return
@@ -121,14 +131,7 @@ async function realtime(force=false){
        }
       }
     }
-    if(vehicles.length||k==='gps'||k==='gd'){
-      let lines={}
-      if(k==='gd'){
-        const f=feeds.ZTM
-        for(const [p,,,trip] of f.rides)lines[trip]=f.routes[f.patterns[p][0]][1]
-      }
-      positions[k]=vehicles.map(([x,y,r,id,ts])=>[x,y,k==='gd'?lines[id]||r:feeds.ZKM.routes[r]?.[1]||r,id,ts,k==='gd'?'ZTM':'ZKM'])
-    }
+    if(k!=='ga')positions[k]=vehicles
     emit('rt',liveStatus())
    }catch{statuses[k]={time:0,fresh:false};positions[k]=[];if(src)live[src]={}}
  }))
@@ -145,36 +148,49 @@ async function queueRoad(p){
  if(slot>now)await new Promise(r=>setTimeout(r,slot-now))
  return http(p,8400).then(r=>r.json()).catch(()=>null)
 }
-async function road(from,to,kind){
- const profile=kind==='walk'?'foot':kind==='car'||kind==='taxi'?'car':'bike'
- const p='/api/road?profile='+profile+'&points='+[from.lng,from.lat,to.lng,to.lat].map(v=>v.toFixed(5)).join(',')
- if(!memo.has(p))memo.set(p,queueRoad(p))
- const data=await memo.get(p)
- if(!data){memo.delete(p);return null}
- const seconds=Math.ceil(kind==='scooter'?data.metres/4.15+90:data.seconds+(kind==='taxi'?300:kind==='car'?240:kind==='bike'?90:0))
- return {...data,seconds,from,to,kind,estimate:true}
+async function geometry(from,to,kind){
+ const key=roadKey(from,to,kind)
+ if(!memo.has(key)){
+   if(memo.size>=1200)memo.delete(memo.keys().next().value)
+   memo.set(key,queueRoad('/api/road?profile='+key))
+ }
+ const data=await memo.get(key)
+ if(!data?.path?.length||!(data.metres>0)){memo.delete(key);return null}
+ return data
 }
 async function plan({id,o}){
  latest=id
  const resolve=p=>net.stops.find(s=>s.key===p.key&&s.src===p.src)||{...p,src:'point',id:undefined}
  o.from=resolve(o.from);o.to=resolve(o.to)
- o.first=[];o.last=[];o.individual=[]
- const pairs=[]
- for(const kind of o.personal||[]){
-   pairs.push([o.from,o.to,kind,'individual'])
-   for(const atStart of [true,false]){
-     if(!atStart&&kind==='car')continue
-     const p=atStart?o.from:o.to
-     let near=net.stops.filter(s=>s.src==='rail').sort((a,b)=>distance(a,p)-distance(b,p))[0]
-     if(near&&distance(p,near)>700&&distance(p,near)<15000)pairs.push(atStart?[p,near,kind,'first',near.id]:[near,p,kind,'last',near.id])
-   }
- }
+ o.via=(o.via||[]).map(v=>({...v,point:resolve(v.point)}))
  let roadFailed=false
- if(pairs.length)await Promise.all(pairs.map(async ([a,b,kind,key,stop])=>{
-   const e=await road(a,b,kind)
-   if(e)o[key].push({...e,stop,seconds:e.seconds+(key==='first'?240:0)})
-   else roadFailed=true
- }))
+ async function sectionRoads(from,to){
+  const part={first:[],last:[],individual:[]}
+  const pairs=[]
+  for(const kind of o.personal||[]){
+    pairs.push([from,to,kind,'individual'])
+    for(const atStart of [true,false]){
+      if(!atStart&&kind==='car')continue
+      const p=atStart?from:to
+      let near=net.stops.filter(s=>s.src==='rail').sort((a,b)=>distance(a,p)-distance(b,p))[0]
+      if(near&&distance(p,near)>700&&distance(p,near)<15000)pairs.push(atStart?[p,near,kind,'first',near.id]:[near,p,kind,'last',near.id])
+    }
+  }
+
+  if(pairs.length)await Promise.all(pairs.map(async ([a,b,kind,key,stop])=>{
+    const data=await geometry(a,b,kind)
+    if(data)part[key].push({...roadLeg(a,b,kind,data,o),stop})
+    else roadFailed=true
+  }))
+  return part
+ }
+ const ends=[o.from,...o.via.map(v=>v.point),o.to]
+ o.roadParts=[]
+ for(let i=1;i<ends.length;i++){
+   if(id!==latest)return
+   o.roadParts.push(await sectionRoads(ends[i-1],ends[i]))
+ }
+ Object.assign(o,o.roadParts[0])
  if(id!==latest)return
  const activeRT={}
  for(const [src,k] of [['rail','trains'],['ZTM','gd'],['ZKM','ga']]){
@@ -186,7 +202,9 @@ async function plan({id,o}){
    if(h.length>=3)means[key]=Math.round(h.reduce((n,a)=>n+a[1],0)/h.length)
  }
  o.means=means
- const result=search(net,o,activeRT)
+ const graph=net,timetable={}
+ const result=await streetPlan(o,q=>search(graph,{...q,timetable},activeRT),geometry,()=>latest===id,n=>emit('streets',{id,n}))
+ if(!result||id!==latest)return
  for(const r of result.list){
    for(const leg of r.legs.filter(l=>l.op)){
      const h=history[(leg.from.src)+leg.trip]

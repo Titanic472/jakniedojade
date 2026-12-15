@@ -1,12 +1,12 @@
+import {viaSearch} from './through.js'
+import {foot,transferSeconds} from './mobility.js'
 export const clean=s=>s.toLowerCase().replaceAll("ł","l").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,' ').trim()
 export const distance=(a,b)=>Math.sqrt(((a.lat-b.lat)*111300)**2+((a.lng-b.lng)*64700)**2)
 export function plusDay(date,n){
  const d=new Date(Date.UTC(+date.slice(0,4),+date.slice(4,6)-1,+date.slice(6)+n))
  return d.toISOString().slice(0,10).replaceAll('-','')
 }
-const station=s=>s.src==='rail'
 const isSKMfast=line=>/^RE?3(1)?$/.test(line)
-const walking=d=>Math.ceil(d*1.35/1.18)
 const sliceShape=(t,i,j)=>{
  let a=t.nodes[i],b=t.nodes[j],raw=t.geo, fallback=t.nodes.slice(i,j+1).map(s=>[s.lat,s.lng])
  if(!raw?.length)return fallback
@@ -68,10 +68,11 @@ export function network(feeds) {
      }
      return {src,route,head,nodes,a,d,f,seq,platform,track,km,op,line,kind,geo:shapes[shape],fast:op==='SKMT'&&isSKMfast(line)}
    })
-   sets.push({src,ps,rides,days})
+   const calendar=[...new Set(days.flat())]
+   sets.push({src,ps,rides,days,calendar})
    stats.push({src,date,first,last,rides:rides.length,stops:local.length,modified:db.modified||'',checked:db.checked||0,error:db.error})
  }
- const closest=stops.map(s=>stops.filter(t=>Math.abs(s.lat-t.lat)<.004&&distance(s,t)<=390).map(t=>[t.id,Math.round(distance(s,t))]).sort((a,b)=>a[1]-b[1]))
+ const closest=stops.map(s=>stops.filter(t=>Math.abs(s.lat-t.lat)<.005&&distance(s,t)<=500).map(t=>[t.id,Math.round(distance(s,t))]).sort((a,b)=>a[1]-b[1]))
  return {stops,sets,stats,closest}
 }
 function lowerBound(a,time) {
@@ -82,15 +83,19 @@ function lowerBound(a,time) {
 function bind(net,o,live,horizon){
  const board=net.stops.map(()=>[]), active=new Set()
  let id=0
- for(const {src,ps,rides,days} of net.sets){
-  for(let n=-1;n<=Math.floor(horizon/86400);n++){
-   const date=plusDay(o.date,n), cal=days.map(row=>row.includes(date))
+ const dayNumber=d=>Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6))/86400000
+ const baseDay=dayNumber(o.date)
+ for(const {src,ps,rides,days,calendar} of net.sets){
+  for(const date of calendar){
+   const n=dayNumber(date)-baseDay
+   if(n< -1||n>Math.floor(horizon/86400))continue
+   const cal=days.map(row=>row.includes(date))
    if(!cal.includes(true))continue
    if(n===0)active.add(src)
    for(const [p,c,base,trip,num] of rides){
     if(!cal[c])continue
     const t=ps[p],start=base+n*86400
-    if(start>horizon+1800||start+t.a.at(-1)<o.start-10800||o.off.includes(t.op)||o.off.includes(t.kind)||o.off.includes(t.fast?'express':t.op==='SKMT'?'local':'_'))continue
+    if(o.avoid?.includes(String(t.line).toUpperCase())||start>horizon+1800||start+t.a.at(-1)<o.start-10800||o.off.includes(t.op)||o.off.includes(t.kind)||o.off.includes(t.fast?'express':t.op==='SKMT'?'local':'_'))continue
     let rt=live?.[src]?.[trip+'@'+date]||live?.[src]?.[trip+'@']
     if(src==='ZKM'&&!rt)rt=live?.[src]?.[t.route+'_'+base+'@'+date]
     if(rt?.cancel)continue
@@ -115,21 +120,16 @@ function bind(net,o,live,horizon){
  for(const v of board)v.sort((a,b)=>a.dt-b.dt)
  return {board,active:[...active]}
 }
-function movement(from,to,metres,seconds,kind='walk',path=null){
- return {from,to,metres,seconds,kind,path:path||[[from.lat,from.lng],[to.lat,to.lng]],estimate:!path}
-}
 function access(net,point,isEnd,o){
  const edges=new Map()
  for(const s of net.stops){
    let m=distance(point,s),same=s.id===point.id||s.key===point.key&&point.src===s.src
    if(same)m=0
    if(!same&&(o.off.includes('walk')||m>(point.src==='point'?1600:730)))continue
-   const sec=m?walking(m)+(station(s)?150:30):0
-   if(sec>o.walk*60)continue
-   const from=isEnd?s:point,to=isEnd?point:s
-   edges.set(s.id,movement(from,to,m*1.35,sec))
+   const leg=isEnd?foot(s,point,m,o):foot(point,s,m,o)
+   if(leg.seconds<=o.walk*60)edges.set(s.id,leg)
  }
- for(const e of (isEnd?o.last:o.first)||[])edges.set(e.stop,e)
+ for(const e of (isEnd?o.last:o.first)||[])if(!edges.has(e.stop)||edges.get(e.stop).seconds>e.seconds)edges.set(e.stop,e)
  return edges
 }
 function segments(run,i,j) {
@@ -164,7 +164,7 @@ function output(r,o){
  }
  const score=Math.max(1,Math.min(100,Math.round(12+r.total/360+r.changes*6+r.wait/270+r.reverse/470+(r.km-r.direct)*.45)))
  const explain=r.wait>r.moving?'Więcej stania niż jazdy. Ławka na przystanku zdąży Cię polubić.':r.reverse>3000?'Najpierw oddalisz się od celu o '+(r.reverse/1000).toFixed(1).replace('.',',')+' km. W końcu po co jechać od razu w dobrą stronę?':r.changes>=3?'Prawie każda przesiadka to okazja, by poznać nową wiatę.':r.changes?'Prosta droga? To byłoby zbyt łatwe.':'Nawet nam trudno było to zepsuć. Sprawdź inne godziny lub poluzuj filtry.'
- return {legs,name,risk,score,explain,uid:r.uid,firstRun:r.firstRun,requested:o.start,total:r.total,moving:r.moving,wait:r.wait,walk:r.walk,changes:r.changes,arr:r.arr,dt:legs[0]?.dt??o.start,km:metres/1000,live:legs.some(l=>l.live),penalty:r.penalty}
+ return {legs,name,risk,score,explain,utility:r.score,preferred:r.preferred,uid:r.uid,firstRun:r.firstRun,requested:o.start,total:r.total,moving:r.moving,wait:r.wait,walk:r.walk,changes:r.changes,arr:r.arr,dt:legs[0]?.dt??o.start,km:metres/1000,live:legs.some(l=>l.live),penalty:r.penalty}
 }
 function hasRun(s,id){for(;s?.run;s=s.prev)if(s.run.id===id)return true;return false}
 function edge(a,b){return a.group<b.group?a.group+'|'+b.group:b.group+'|'+a.group}
@@ -202,14 +202,101 @@ function redundantTransfer(r,v){
     r.arr-v.arr<=600&&r.reverse<=r.direct*1000*.1)return false
  return true
 }
+// Supplement the diverse itineraries with an arrival-time scan. Each round adds
+// one ride. Keep Pareto labels for walking, platform, and any active constraints.
+// Scan every departure up to the incumbent arrival, even when trips overtake.
+function scanEarliest(net,o,board,first,finish,init,limit,horizon,complete,bound,links){
+ const labels=new Map(), limitKm=o.maxKm>0, maxWalk=o.walk*60
+ const limitedWait=o.maxWait>0, wait=limitedWait?o.maxWait*60:Infinity
+ let states=[init]
+ const dominates=(a,b)=>a.arr<=b.arr&&a.walk<=b.walk&&(!limitKm||a.metres<=b.metres)&&
+   (!limitedWait||a.arr===b.arr)&&(!o.latest||a.departure>=b.departure&&a.moving>=b.moving)&&
+   (!o.minChanges||a.step===b.step)&&(!o.prefer?.length||a.preferred>=b.preferred)
+ for(let depth=0;depth<limit&&states.length;depth++){
+   const next=[],boarded=new Map()
+   for(const s of states){
+     if(s.dead||s.arr>=bound())continue
+     for(const [id,link] of depth?links(s.pos):first){
+       const walk=s.walk+(link.kind==='walk'?link.seconds:0),ready=s.arr+link.seconds
+       if(walk>maxWalk||ready>=bound())continue
+       const queue=board[id]
+       for(let k=lowerBound(queue,ready);k<queue.length;k++){
+         const {run,i,dt}=queue[k],t=run.t
+         if(dt>=bound()||dt>ready+wait)break
+         if(depth&&(run===s.run||hasRun(s,run.id)))continue
+         const buffer=depth?transferSeconds(s,run,i,o):0,spare=dt-ready-buffer
+         if(spare<0)continue
+         const departure=depth?s.departure:dt-link.seconds
+         const preferred=(s.preferred||0)+(o.prefer?.includes(String(t.line).toUpperCase())?1:0)
+         const base=s.metres+link.metres-t.km[i]
+         const occupied=departure+s.moving+link.seconds-dt
+         const used=boarded.get(run.id)||[]
+         if(!o.noRepeat&&used.some(v=>v.i<=i&&v.walk<=walk&&(!limitKm||v.base<=base)&&
+           (!o.latest||v.departure>=departure&&v.occupied>=occupied)&&v.preferred>=preferred))continue
+         used.push({i,walk,departure,base,preferred,occupied});boarded.set(run.id,used)
+         const effective=spare-(depth&&!s.run.rt?Math.min(1200,o.means?.[s.run.t.src+s.run.trip]||0):0)
+         const tight=s.tight+(depth&&effective<120?1:0)
+         const penalty=s.penalty+(depth?Math.max(0,6-effective/60)*1.8+1:0)
+         for(let j=i+1;j<t.nodes.length;j++){
+           const arr=run.arr[j],pos=t.nodes[j].id,metres=base+t.km[j]
+           if(arr>bound()||arr>horizon||limitKm&&metres>o.maxKm*1000)break
+           if((t.f[j]&2)||run.skip[j]||arr<=dt)continue
+           if(o.noRepeat&&repeats(s,t,i,j))break
+           const state={prev:s,run,i,j,dt,arr,pos,link,buffer,spare,step:depth+1,walk,
+             moving:s.moving+link.seconds+arr-dt,metres,reverse:0,tight,penalty,hops:s.hops+j-i,departure,preferred}
+           const end=finish.get(pos)
+           if(end&&arr+end.seconds<=bound())complete(state,end)
+           if(arr>=bound()||depth+1===limit)continue
+           const key=pos+':'+(t.platform[j]||'')
+           const group=labels.get(key)||[]
+           if(group.some(v=>dominates(v,state)))continue
+           for(const v of group)if(v.step===state.step&&dominates(state,v))v.dead=true
+           labels.set(key,[...group.filter(v=>!v.dead),state])
+           next.push(state)
+         }
+       }
+     }
+   }
+   states=next.sort((a,b)=>a.arr-b.arr)
+ }
+}
+
+const lineList=value=>[...new Set((Array.isArray(value)?value.join(','):value||'').toUpperCase().split(/[,;\s]+/).filter(Boolean))]
 export function search(net,query,live={}){
+ const open=query.mode==='move'&&(query.openEnd||query.end==null)
+ const o={...query,changes:query.changes??Infinity,walk:query.walk??Infinity,
+   prefer:lineList(query.prefer),avoid:lineList(query.avoid),
+   ...(open?{mode:'fast',profile:'extreme',latest:true}:null)}
+ const shared=query.timetable||{}
+ const section=q=>single(net,q,live,shared)
+ const result=o.via?.length?viaSearch(o,section):section(o)
+ if(open)for(const r of result.list){
+   r.wait=Math.max(0,r.arr-r.dt-r.moving)
+   r.total=r.arr-r.dt
+   r.name=r.wait?Math.ceil(r.wait/60)+' min czekania':'Bez czekania'
+   r.requested=r.dt
+ }
+ return result
+}
+function single(net,query,live,shared){
+ const extreme=query.mode==='fast'&&query.profile==='extreme'
+
  const after=query.after??-1, more=after>=0, exclude=new Set(query.exclude||[])
  // All times stay in seconds relative to the original service date, including 24:xx services.
  const o=more&&query.mode==='fast'?{...query,start:Math.max(query.start,after+1)}:query
- const dayLimit=query.start+86400
+ const dayLimit=query.horizon??query.start+Math.max(86400,(query.maxTime||0)*60)
  const fast=o.mode==='fast',move=o.mode==='move',bad=o.mode==='bad',noRepeat=o.noRepeat||move&&o.profile==='unique'
  const horizon=Math.min(dayLimit,o.start+(o.maxTime||1440)*60,move?o.end:Infinity)
- const {board,active}=bind(net,o,live,horizon)
+ // Reuse the timetable across sections of the same journey.
+ const {board,active}=shared.schedule??=bind(net,o,live,horizon)
+ const transfers=new Map()
+ function links(pos){
+   if(!transfers.has(pos)){
+     const list=net.closest[pos].filter(([id])=>id===pos||!o.off.includes('walk'))
+     transfers.set(pos,list.map(([id,m])=>[id,foot(net.stops[pos],net.stops[id],m,o)]))
+   }
+   return transfers.get(pos)
+ }
  const from=o.from,to=o.to,direct=distance(from,to)/1000, finish=access(net,to,true,o)
  const dist=net.stops.map(s=>distance(s,to)), maxWalk=o.walk*60, delayLimit=o.maxWait?o.maxWait*60:Infinity
  const init={arr:o.start,step:0,walk:0,reverse:0,metres:0,moving:0,tight:0,penalty:0,hops:0}
@@ -218,10 +305,11 @@ export function search(net,query,live={}){
    const arr=tail.arr+end.seconds,total=arr-o.start,walk=tail.walk+(end.kind==='walk'?end.seconds:0),changes=Math.max(0,tail.step-1)
    if(arr>horizon||walk>maxWalk||total<o.minTime*60||changes<o.minChanges||!total)return
    if(o.maxKm&&(tail.metres+end.metres)>o.maxKm*1000)return
-   let lines=new Set(),ops=new Set(),kinds=new Set(),towns=new Set(),key=[],runs=[],departure=o.start
+   let lines=new Set(),ops=new Set(),kinds=new Set(),towns=new Set(),key=[],runs=[],departure=o.start,preferred=0
    for(let p=tail;p.run;p=p.prev){
      const t=p.run.t
      lines.add(t.op+t.line);ops.add(t.op);kinds.add(t.kind)
+     if(o.prefer.includes(String(t.line).toUpperCase()))preferred++
      key.push(t.op+t.line)
      runs.push(runKey(p.run))
      departure=p.dt-p.link.seconds
@@ -231,15 +319,17 @@ export function search(net,query,live={}){
    const uid=runs.length?runs.reverse().join('|'):'road:'+end.kind
    if(departure<=after||exclude.has(uid)||more&&!runs.length)return
    const r={tail,end,uid,departure,firstRun:runs[0],total,walk,arr,changes,moving:tail.moving+end.seconds,wait:total-tail.moving-end.seconds,km:(tail.metres+end.metres)/1000,direct,lines,ops,kinds,towns,key:key.join('/')||end.kind,reverse:tail.reverse,penalty:tail.penalty,tight:tail.tight,hops:tail.hops}
-   r.score=durationScore(r,o)
+   if(extreme&&o.maxKm&&output(r,o).km>o.maxKm)return
+   r.preferred=preferred
+   r.score=durationScore(r,o)+(extreme?0:Math.min(2,preferred)*3)
    if(fast&&!changes)directFound.push(r)
    else found.push(r)
    best=Math.min(best,arr)
    if(found.length>4500){found.sort((a,b)=>b.score-a.score);found=found.slice(0,1000)}
  }
  for(const e of o.individual||[])complete(init,e)
- if(direct>0&&direct<=2&&!o.off.includes('walk')&&!o.individual?.some(e=>e.kind==='walk'))complete(init,movement(from,to,direct*1350,walking(direct*1000)))
- const limit=Math.min(o.changes+1,Math.ceil((horizon-o.start)/60))
+ if(direct>0&&(direct<=2||direct*3600/(o.walkSpeed||5)<=maxWalk)&&!o.off.includes('walk')&&!o.individual?.some(e=>e.kind==='walk'))complete(init,foot(from,to,direct*1000,o))
+ const limit=Math.min(o.changes+1,Math.max(1,horizon-o.start))
  const directStops=new Set()
  for(const s of net.sets)for(const p of s.ps){
    let possible=false
@@ -254,12 +344,7 @@ export function search(net,query,live={}){
   if(bad&&depth>=Math.max(o.minChanges+1,maxDepth)&&found.length>=3)break
   let next=new Map(), seen=new Map()
   for(const s of states){
-   const links=depth?net.closest[s.pos].map(([id,m])=>{
-     const a=net.stops[s.pos],b=net.stops[id],sec=id===s.pos?0:Math.max(25,walking(m))
-     return [id,movement(a,b,m*1.35,sec)]
-   }):first
-   for(const [id,link] of links){
-    if(depth&&id!==s.pos&&o.off.includes('walk'))continue
+   for(const [id,link] of depth?links(s.pos):first){
     const walk=s.walk+(link.kind==='walk'?link.seconds:0)
     if(walk>maxWalk)continue
     const queue=board[id],ready=s.arr+link.seconds,used=new Map()
@@ -269,9 +354,7 @@ export function search(net,query,live={}){
      const {run,i,dt}=queue[k],t=run.t
      if(dt-ready>maxWait||fast&&depth&&dt>best+3600)break
      if(depth&&s.run.id===run.id)continue
-     const buffer=!depth?0:station(net.stops[id])&&station(net.stops[s.pos])?
-       (id===s.pos&&s.run.t.platform[s.j]&&s.run.t.platform[s.j]===t.platform[i]?120:id===s.pos?330:390):
-       station(net.stops[id])||station(net.stops[s.pos])?210:id===s.pos?60:75
+     const buffer=depth?transferSeconds(s,run,i,o):0
      const spare=dt-ready-buffer
      if(spare<0)continue
      if(depth&&s.run.t.op===t.op&&s.run.t.line===t.line&&s.run.t.head===t.head)continue
@@ -333,15 +416,18 @@ export function search(net,query,live={}){
   states=selected.concat(backup).slice(0,width)
   if(fast&&depth>3&&best<Infinity&&states.every(a=>a.arr>=best))break
  }
+ if(extreme)scanEarliest(net,o,board,first,finish,init,limit,horizon,complete,()=>Math.min(horizon,best),links)
  found=found.concat(directFound)
- found.sort((a,b)=>b.score-a.score||a.arr-b.arr||a.walk-b.walk||b.departure-a.departure)
+ const byArrival=(a,b)=>a.arr-b.arr||(o.latest?b.departure+b.moving-a.departure-a.moving||b.departure-a.departure:0)||
+   a.changes-b.changes||b.preferred-a.preferred||b.departure-a.departure||a.walk-b.walk
+ found.sort(extreme?byArrival:(a,b)=>b.score-a.score||a.arr-b.arr||a.walk-b.walk||b.departure-a.departure)
  const candidates=[],signatures=new Set(),variants=new Map()
  for(const r of found){
    if(signatures.has(r.uid))continue
    const group=variants.get(r.firstRun)
    if(group&&(group.length>=MAX_VARIANTS||group[0].departure!==r.departure||
       group.some(v=>v.key===r.key&&v.arr===r.arr||redundantTransfer(r,v))))continue
-   if(fast&&r.changes&&candidates.some(v=>redundantTransfer(r,v)))continue
+   if(fast&&r.changes&&!r.preferred&&candidates.some(v=>redundantTransfer(r,v)))continue
    if(o.maxKm&&output(r,o).km>o.maxKm)continue
    signatures.add(r.uid)
    if(group)group.push(r)
@@ -361,11 +447,13 @@ export function search(net,query,live={}){
    // Page by first departures, then show their continuations together in score order.
    batch=candidates.slice(0,size).flatMap(r=>variants.get(r.firstRun)||[r])
  }
+ if(extreme)batch.sort(byArrival)
+ if(fast&&!extreme&&o.prefer.length)batch.sort((a,b)=>b.score-a.score)
  const list=batch.map(r=>({...output(r,o),recommended:r.uid===bestUid&&!more}))
  const last=batch.length?Math.max(...batch.map(r=>r.departure)):-1
  const next=last>=0&&last<dayLimit-1&&[...first].some(([id,link])=>{
    const queue=board[id], index=lowerBound(queue,last+1+link.seconds)
    return index<queue.length&&queue[index].dt<=Math.min(horizon,move?o.end:Infinity)
  })?last:null
- return {list,active,next}
+ return {list,active,next,byArrival:extreme,latest:!!o.latest}
 }
