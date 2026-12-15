@@ -116,7 +116,6 @@ sup{font-size:.8rem}
 .mark{display:inline-flex;background:#f4f0ff;color:#5631be;border-radius:7px;padding:4px 8px;font-size:.82rem;font-weight:770}
 .mark.bad,.quip.bad{background:#fff5c3;color:#4f4000}
 .mark.fast,.quip.fast,.verdict{background:#e3f7ef;color:#07523e}
-.detailsBtn{font-weight:780;font-size:.89rem;padding:4px 0}
 .mapbox{flex:1;position:relative;background:#e8e8e5;overflow:hidden;isolation:isolate}
 .leaf{position:absolute;inset:0;z-index:0;font:inherit;background:#e9e9e5}
 .mapbox .leaflet-container{font-family:Manrope,system-ui,sans-serif;background:#f0eee8;cursor:crosshair}
@@ -298,7 +297,6 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
 .later button:not(:disabled):hover{background:#ebebef}
 .firstPlatform{font-size:.86rem;line-height:1.55}
 .mark{min-width:0;line-height:1.5}
-.detailsBtn{flex-shrink:0}
 .pickPrompt{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 18px;position:absolute;left:50%;top:23px;transform:translateX(-50%);z-index:3;max-width:calc(100% - 24px);width:max-content;border-radius:17px;background:#fff}
 .pickPrompt div{display:grid;gap:3px}
 .pickPrompt svg:first-child{color:var(--ink)}
@@ -377,7 +375,6 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
  .view-list .save{min-height:44px}
  .view-list .result{gap:10px;margin-top:12px}
  .view-list .result.chosen{border-color:var(--ink)}
- .view-list .result .bottom{gap:7px}
  .view-detail .workspace{display:flex;flex-direction:column}
  .view-detail:not(.fullMap) .mapbox{order:-1;flex:0 0 clamp(210px,37dvh,410px);width:100%;min-height:0}
  .view-detail:not(.fullMap) aside{flex:1 1 auto;padding-bottom:env(safe-area-inset-bottom);min-height:0;overflow-y:auto;border-radius:21px 21px 0 0;margin-top:-16px;box-shadow:0 -4px 16px #22233314}

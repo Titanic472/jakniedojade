@@ -147,7 +147,7 @@ export function Result({r,o,selected,open}){
   <span className="meta">{count(r.changes)} · {km(r.km)} · {r.live?'Z prognozą':'Plan'}</span>
   {entry?.from.platform&&<span className="firstPlatform"><TrainFront size={15}/>{'Peron '+entry.from.platform}{entry.from.track?' · tor '+entry.from.track:''} · {entry.from.name}</span>}
   <Verdict r={r} o={o}/>
-  <span className="between bottom"><span className={'mark '+o.mode}>{o.mode==='bad'?r.name+' · '+r.score+'/100':o.mode==='move'?r.name:r.recommended?'Nasz wybór · '+r.risk:r.risk}</span><span className="detailsBtn">Szczegóły</span></span>
+  <span className="bottom"><span className={'mark '+o.mode}>{o.mode==='bad'?r.name+' · '+r.score+'/100':o.mode==='move'?r.name:r.recommended?'Nasz wybór · '+r.risk:r.risk}</span></span>
  </button>
 }
 function Platform({l,s}){

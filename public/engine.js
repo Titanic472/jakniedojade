@@ -192,7 +192,16 @@ function repeats(s,t,i,j){
  return false
 }
 export const PAGE_SIZE=12
+const MAX_VARIANTS=5
 const runKey=run=>run.t.src+'@'+run.date+'@'+run.trip
+function redundantTransfer(r,v){
+ if(v.departure<r.departure||v.arr>r.arr||v.changes>=r.changes||v.penalty>r.penalty||v.walk>r.walk+180)return false
+ // Another departure can beat a useful interchange. Keep close, forward-going
+ // connections between two lines, but skip detours or changing for a slower ride.
+ if(v.firstRun!==r.firstRun&&r.changes===1&&r.lines.size===2&&r.walk<=v.walk&&
+    r.arr-v.arr<=600&&r.reverse<=r.direct*1000*.1)return false
+ return true
+}
 export function search(net,query,live={}){
  const after=query.after??-1, more=after>=0, exclude=new Set(query.exclude||[])
  // All times stay in seconds relative to the original service date, including 24:xx services.
@@ -221,7 +230,7 @@ export function search(net,query,live={}){
    towns.delete('')
    const uid=runs.length?runs.reverse().join('|'):'road:'+end.kind
    if(departure<=after||exclude.has(uid)||more&&!runs.length)return
-   const r={tail,end,uid,departure,firstRun:runs[0],lastRun:runs.at(-1),total,walk,arr,changes,moving:tail.moving+end.seconds,wait:total-tail.moving-end.seconds,km:(tail.metres+end.metres)/1000,direct,lines,ops,kinds,towns,key:key.join('/')||end.kind,reverse:tail.reverse,penalty:tail.penalty,tight:tail.tight,hops:tail.hops}
+   const r={tail,end,uid,departure,firstRun:runs[0],total,walk,arr,changes,moving:tail.moving+end.seconds,wait:total-tail.moving-end.seconds,km:(tail.metres+end.metres)/1000,direct,lines,ops,kinds,towns,key:key.join('/')||end.kind,reverse:tail.reverse,penalty:tail.penalty,tight:tail.tight,hops:tail.hops}
    r.score=durationScore(r,o)
    if(fast&&!changes)directFound.push(r)
    else found.push(r)
@@ -326,15 +335,20 @@ export function search(net,query,live={}){
  }
  found=found.concat(directFound)
  found.sort((a,b)=>b.score-a.score||a.arr-b.arr||a.walk-b.walk||b.departure-a.departure)
- const candidates=[],signatures=new Set(),origins=new Set(),terminals=new Set()
+ const candidates=[],signatures=new Set(),variants=new Map()
  for(const r of found){
    if(signatures.has(r.uid))continue
-   if(fast&&r.changes&&candidates.some(v=>v.departure>=r.departure&&v.arr<=r.arr&&v.changes<r.changes&&v.penalty<=r.penalty&&v.walk<=r.walk+180))continue
-   if(fast&&r.firstRun&&(origins.has(r.firstRun)||terminals.has(r.lastRun)))continue
+   const group=variants.get(r.firstRun)
+   if(group&&(group.length>=MAX_VARIANTS||group[0].departure!==r.departure||
+      group.some(v=>v.key===r.key&&v.arr===r.arr||redundantTransfer(r,v))))continue
+   if(fast&&r.changes&&candidates.some(v=>redundantTransfer(r,v)))continue
    if(o.maxKm&&output(r,o).km>o.maxKm)continue
    signatures.add(r.uid)
-   origins.add(r.firstRun);terminals.add(r.lastRun)
-   candidates.push(r)
+   if(group)group.push(r)
+   else{
+     if(fast&&r.firstRun)variants.set(r.firstRun,[r])
+     candidates.push(r)
+   }
  }
  // Time-ordered pages for regular travel. The two playful modes keep their own ranking.
  const bestUid=candidates[0]?.uid
@@ -344,7 +358,8 @@ export function search(net,query,live={}){
    const bestIndex=candidates.findIndex(a=>a.uid===bestUid)
    let size=Math.max(PAGE_SIZE,bestIndex+1)
    while(size<candidates.length&&Math.floor(candidates[size].departure/60)===Math.floor(candidates[size-1].departure/60))size++
-   batch=candidates.slice(0,size)
+   // Page by first departures, then show their continuations together in score order.
+   batch=candidates.slice(0,size).flatMap(r=>variants.get(r.firstRun)||[r])
  }
  const list=batch.map(r=>({...output(r,o),recommended:r.uid===bestUid&&!more}))
  const last=batch.length?Math.max(...batch.map(r=>r.departure)):-1
