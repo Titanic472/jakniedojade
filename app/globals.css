@@ -86,7 +86,6 @@ aside{position:relative;flex:0 0 clamp(427px,33.5vw,494px);min-width:0;backgroun
 .profile{position:relative;display:flex;align-items:center;gap:9px;font-size:.91rem;min-height:36px;color:#535761}
 .profile select{border:0;background:transparent;margin-left:auto;height:38px;text-align:right;font-size:.91rem;font-weight:760;color:var(--ink);padding:4px 23px 4px 0;max-width:65%;text-overflow:ellipsis}
 .profile>svg:last-child,.choice span>svg{position:absolute;right:0;pointer-events:none;color:var(--ink)}
-.profileHint{display:block;line-height:1.5}
 .deadline{margin:12px 0 0;font-size:.88rem}
 .submit{display:flex;gap:10px;margin-top:15px}
 .primary,.rescue{width:100%;background:#1b1b20;color:white!important;height:52px;border-radius:14px;font-size:1rem;letter-spacing:-.02em;font-weight:760;gap:10px}
@@ -291,7 +290,6 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .firstPlatform{display:flex;align-items:center;gap:6px;font-size:.84rem;font-weight:690}
-.wink{text-align:center;color:#575c65;font-size:.895rem;margin-top:13px;font-weight:630}
 .later{display:grid;place-items:center;margin-top:20px;min-height:52px;color:var(--dim);font-size:.92rem;text-align:center}
 .later button{height:52px;width:100%;border-radius:13px;background:var(--soft);color:var(--ink);font-weight:760}
 .later button:not(:disabled):hover{background:#ebebef}
@@ -326,7 +324,7 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
  .view-form:not(.fullMap) .workspace{overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
  .view-form aside{flex:0 0 auto;overflow:visible;height:auto;padding-bottom:0;box-shadow:none;background:white}
  .view-form .plan{display:flex;flex-direction:column;padding:15px var(--pad) 14px}
- .view-form .titleRow,.view-form aside>.tip{display:none}
+ .view-form .titleRow{display:none}
  .view-form .places{order:-2}
  .view-form .when{order:-1}
  .view-form .modes{margin:14px 0 0}
@@ -334,7 +332,6 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
  .view-form .strategy{margin-top:14px}
  .view-form .profile{min-height:40px}
  .view-form .submit{margin-top:11px}
- .view-form .wink{font-size:.87rem;margin-top:11px}
  .view-form .field{height:52px;padding-left:13px;padding-right:46px}
  .view-form .field:focus-within{z-index:11}
  .view-form .origin:after{left:23px;top:40px;height:29px}
@@ -421,7 +418,6 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
  .view-detail:not(.fullMap) aside{width:55%;margin-top:0;border-radius:0}
  .view-detail:not(.fullMap) .attr{bottom:0}
 }
-.roadHint{display:block;color:var(--dim);font-size:.875rem;line-height:1.55;margin-top:12px}
 .places .swap{top:58px}
 .places .swap.withVia{top:27px}
 .addVia{justify-self:start;min-height:44px;color:#5133b1;font-size:.925rem}

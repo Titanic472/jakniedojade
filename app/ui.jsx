@@ -20,13 +20,12 @@ export const labels=['Najgorzej','Najszybciej','Najwięcej ruchu']
 export const hints=['Po co jechać prosto, skoro można przez Rumię? Wybierz poziom absurdu i zobacz, jak bardzo da się nadłożyć drogi.','Budzik przegrał? Sprawdź najbliższe odjazdy i zdecyduj, ile czasu zostawić na przesiadkę.','Masz wolne popołudnie i bilet okresowy? Wybierz godzinę powrotu. Resztę czasu wypełnimy jazdą.']
 export const levels=['Lekko absurdalnie','Mocno absurdalnie','Komunikacyjna katastrofa','Transportowy armagedon']
 const profiles={bad:{why:'Dlaczego?',world:'Dookoła świata',late:'Nie zdążysz',night:'Ostatni kurs',chaos:'Transportowy chaos'},fast:{extreme:'Ekstremalnie szybki',balanced:'Zrównoważony',safe:'Bezpieczniejszy'},move:{motion:'Jak najwięcej ruchu',collect:'Kolekcjoner',unique:'Nie wracam do domu',wait:'Minimalne czekanie',tour:'Turysta przypadkowy'}}
-const profileText={why:'Maksymalna ocena absurdu',world:'Jak najwięcej dodatkowych kilometrów',late:'Krótkie, ryzykowne przesiadki',night:'Długie przerwy między kursami',chaos:'Różne środki transportu i przewoźnicy',extreme:'Minimalne bufory przy przesiadkach',balanced:'Równowaga między zapasem a godziną przyjazdu',safe:'Dodatkowy zapas na przesiadki',motion:'Wypełnij dostępny czas podróżą',collect:'Zbierz różne linie i przewoźników',unique:'Bez powtarzania odcinków',wait:'Unikaj czekania na przystankach',tour:'Odwiedź różne miejscowości'}
 export const operators={SKMT:'PKP SKM Trójmiasto',PR:'POLREGIO',IC:'PKP Intercity',ZTM:'ZTM Gdańsk',ZKM:'ZKM Gdynia',MZK:'MZK Wejherowo',PKS:'PKS Gdańsk (854, 856)'}
 export const kinds={train:'Kolej miejska i regionalna',long:'Kolej dalekobieżna',bus:'Autobusy',tram:'Tramwaje',trolley:'Trolejbusy',walk:'Pieszo',bike:'Rower',scooter:'Hulajnoga',taxi:'Taksówka',car:'Samochód'}
 export function SymbolMode({i}){
  return <svg viewBox="0 0 42 36" width="38" height="32" fill="none" stroke="currentColor" strokeWidth="2.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{i===0?<><circle cx="7" cy="27" r="3.3"/><path d="M10 27c6 0 8-7 11-13 3-7-8-9-9-3-1 5 5 8 12 10 11 4 9 10 4 10-6 0-5-8-3-13 2-6 5-9 12-10m-5-4 5 4-4 6"/></>:i===1?<path d="M24.8 3 9 21h10l-2 12 16-19H22z"/>:<><path d="M12 9c4 1 5 6 10 5 4-1 5-5 7-3l1 7 6 5c3 2 3 6 0 6H14l-6-4 1-3m5 2h20m-11-8-2 3m6-2-2 3"/><path d="M4 13h8m-11 5h10M6 8h2"/></>}</svg>
 }
-export const ModeSelect=({mode,set,help})=><><div className="titleRow"><h1>Zaplanuj trasę</h1><button className="muted circle" onClick={help} aria-label="Jak działają tryby?"><CircleHelp size={20}/></button></div><div className="modes">{modes.map((k,i)=><button key={k} className={k===mode?'selected':''} aria-pressed={k===mode} title={titles[i]+' – '+hints[i]} onClick={()=>set(k)}><SymbolMode i={i}/>{labels[i]}</button>)}</div></>
+export const ModeSelect=({mode,set,help})=><><div className="titleRow"><h1>Zaplanuj trasę</h1><button className="muted circle" onClick={help} aria-label="Jak działają tryby?"><CircleHelp size={20}/></button></div><div className="modes">{modes.map((k,i)=><button key={k} className={k===mode?'selected':''} aria-pressed={k===mode} title={titles[i]} onClick={()=>set(k)}><SymbolMode i={i}/>{labels[i]}</button>)}</div></>
 export function Field({value,which,stops,set,locate,pick,history=[]}){
  const [q,Q]=useState(null), [remote,R]=useState([]),[err,E]=useState(''),[cursor,C]=useState(0),[waiting,W]=useState(false)
  const ref=useRef(),open=q!==null,first=which==='from',str=clean(q||'')
@@ -93,9 +92,8 @@ export function TimeSheet({o,close,apply,today,now}){
   <label className="edit">Wyruszam o<input type="time" value={draft.start<0?'':at(draft.start)} onChange={e=>set({start:e.target.value?sec(e.target.value):-1})}/></label>
   {fast&&<label className="toggle"><input type="checkbox" checked={draft.deadline} onChange={()=>set({deadline:!draft.deadline})}/>Zdążę czy nie? Ustaw termin przyjazdu</label>}
   {move&&<label className="toggle"><input type="checkbox" checked={!draft.openEnd} onChange={()=>set({openEnd:!draft.openEnd,end:draft.end<0?(draft.start+18000)%86400:draft.end})}/>Ustaw godzinę przyjazdu</label>}
-  {move&&draft.openEnd&&<p className="note">Bez terminu wybieramy najwcześniejszy przyjazd z najkrótszym czekaniem po drodze. Mniej siedzenia na ławce.</p>}
+  {move&&draft.openEnd&&<p className="note">Bez terminu szukamy najwcześniejszego przyjazdu z najkrótszym czekaniem.</p>}
   {(move&&!draft.openEnd||fast&&draft.deadline)&&<label className="edit">Na miejscu do<input type="time" value={draft.end<0?'':at(draft.end)} onChange={e=>set(e.target.value?{end:sec(e.target.value)}:move?{openEnd:true}:{end:-1})}/>{draft.end<=draft.start&&<small>Przyjazd następnego dnia</small>}</label>}
-  <p className="note">Czas lokalny w Polsce. Dostępność kursów zależy od kalendarza przewoźnika.</p>
  </Sheet>
 }
 export function Filters({o,close,apply,defaults}){
@@ -114,36 +112,34 @@ export function Filters({o,close,apply,defaults}){
   <h3>Linie</h3>
   <label className="edit">Preferowane linie<input placeholder="np. S1, 191, 6" value={d.prefer||''} onChange={e=>set({prefer:e.target.value})}/></label>
   <label className="edit">Unikane linie<input placeholder="np. EIP, R3" value={d.avoid||''} onChange={e=>set({avoid:e.target.value})}/></label>
-  <p className="note">Oddziel nazwy przecinkami lub spacjami. Unikane linie pomijamy całkowicie. W wariancie ekstremalnym preferencje rozstrzygają remis po czasie i przesiadkach.</p>
+  <p className="note">Oddziel linie przecinkami lub spacjami.</p>
   <h3>Środki transportu</h3>{boxes(Object.fromEntries(Object.entries(kinds).slice(0,6)))}
   <h3>Transport indywidualny</h3><div className="checks">{boxes(Object.fromEntries(Object.entries(kinds).slice(6)),true)}</div>
-  <p className="note">Przejścia i przejazdy wyznacza OSRM na mapie OSM. Współrzędne końców odcinków trafiają do routing.openstreetmap.de. Czas odbioru taksówki i parkowania jest szacowany. Zapewnij dostęp do pojazdu.</p>
   <h3>Tempo podróży</h3>
   {[['walkSpeed','Pieszo (km/h)',5],['bikeSpeed','Rower (km/h)',15]].map(([key,l,v])=><label className="choice" key={key}>{l}<input type="number" step="0.1" min="0.1" inputMode="decimal" value={d[key]??v} onChange={e=>set({[key]:e.target.value===''?'':Math.max(.1,+e.target.value)})} onBlur={()=>{if(!d[key])set({[key]:v})}}/></label>)}
   <h3>Ograniczenia</h3>
   <Numeric label="Maks. przesiadek" value={d.changes} set={changes=>set({changes})}/>
   <Numeric label="Maks. czas podróży (min)" value={d.maxTime||null} set={maxTime=>set({maxTime})}/>
   <Numeric label="Maks. czas pieszo (min)" value={d.walk} set={walk=>set({walk})}/>
-  <p className="note">Puste pole oznacza brak limitu. Zero przesiadek oznacza kurs bezpośredni, a zero minut pieszo wyklucza dojścia.</p>
+  <p className="note">Zostaw puste pole, jeśli nie chcesz limitu.</p>
   <h3>Zapas na przesiadkę (min)</h3>
   {minutes('global','Wszędzie','Automatycznie')}
   {minutes('same','Ten sam przystanek lub peron',String(transfer.global??(d.profile==='extreme'||d.mode==='move'&&d.openEnd?0:1)))}
   {minutes('different','Różne przystanki',String(transfer.global??0))}
   {minutes('rail','Zmiana peronu lub brak numeru',String(transfer.global??2))}
-  <p className="note">Osobne wartości mają pierwszeństwo. Na innym przystanku doliczamy zapas do czasu przejścia. Puste pole przywraca ustawienie ogólne.</p>
+  <p className="note">Zapas doliczamy do czasu przejścia. Puste pola dziedziczą ustawienie ogólne.</p>
   <h3>Dodatkowe warunki</h3>
   {[['minChanges','Min. przesiadek'],['minTime','Min. czas podróży (min)'],['maxWait','Maks. czekanie (min)'],['maxKm','Maks. dystans (km)']].map(([key,l])=><label className="choice" key={key}>{l}<input type="number" min="0" placeholder="Bez limitu" value={d[key]||''} onChange={e=>set({[key]:Math.max(0,Math.floor(+e.target.value))})}/></label>)}
   <label className="toggle"><input type="checkbox" checked={d.noRepeat||d.profile==='unique'} disabled={d.profile==='unique'} onChange={()=>set({noRepeat:!d.noRepeat})}/>Nie powtarzaj odcinków</label>
-  <p className="note">Zapamiętamy filtry na tym urządzeniu. Standardowe okno wyszukiwania obejmuje 24 godziny. Dostępność kursów zależy od rozkładów.</p>
  </Sheet>
 }
 export function Strategy({o,change}){
- const bad=o.mode==='bad',open=o.mode==='move'&&o.openEnd
+ if(o.mode==='move'&&o.openEnd)return null
+ const bad=o.mode==='bad'
  return <div className={'strategy '+(bad?'bad':'')}>
-  {bad?<><div className="between"><strong>Poziom absurdu</strong><span>{levels[o.level-1]}</span></div>
-    <div className="slider"><div className="bar"><i style={{width:(o.level-1)*100/3+'%'}}/>{[0,1,2,3].map(i=><b className={o.level>i?'hit':''} key={i}/>)}</div><input type="range" min="1" max="4" step="1" aria-label="Poziom absurdu" value={o.level} onChange={e=>change({level:+e.target.value})}/></div></>:<strong>{o.mode==='fast'?'Poziom ryzyka':'Cel podróży'}</strong>}
-  {open?<p className="note">Najwcześniejszy przyjazd, minimum czekania i możliwie późne wyjście. Ustaw termin przyjazdu, żeby wypełnić czas jazdą i wybrać tryb specjalny.</p>:<label className="profile"><Settings2 size={18}/><span>{bad?'Tryb specjalny':'Wariant'}</span><select aria-label="Wariant trasy" value={o.profile} onChange={e=>change({profile:e.target.value})}>{Object.entries(profiles[o.mode]).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select><ChevronDown size={17}/></label>}
-  {!bad&&!open&&<small className="profileHint">{profileText[o.profile]}</small>}
+  {bad&&<><div className="between"><strong>Poziom absurdu</strong><span>{levels[o.level-1]}</span></div>
+    <div className="slider"><div className="bar"><i style={{width:(o.level-1)*100/3+'%'}}/>{[0,1,2,3].map(i=><b className={o.level>i?'hit':''} key={i}/>)}</div><input type="range" min="1" max="4" step="1" aria-label="Poziom absurdu" value={o.level} onChange={e=>change({level:+e.target.value})}/></div></>}
+  <label className="profile"><Settings2 size={18}/><span>{bad?'Tryb specjalny':o.mode==='fast'?'Poziom ryzyka':'Cel podróży'}</span><select aria-label="Wariant trasy" value={o.profile} onChange={e=>change({profile:e.target.value})}>{Object.entries(profiles[o.mode]).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select><ChevronDown size={17}/></label>
  </div>
 }
 export function Badge({l}){
@@ -188,7 +184,7 @@ export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
   {r.dt>requested&&<p className="note">Łącznie z czekaniem od {at(requested)} · {dur(r.total)}</p>}<div className="stats"><div>W ruchu<b>{dur(r.moving)}</b></div><div>Oczekiwanie<b>{dur(r.wait)}</b></div><div>Pieszo<b>{dur(r.walk)}</b></div></div>
   {r.viaStops?.map(({point,arr,dep,stay},i)=><div className="viaNote" key={i}><b>{i+1}. {point.name}</b><span><StopTimes arr={arr} dep={dep}/>{stay?' · pobyt '+dur(stay):''}</span></div>)}
   <Verdict r={r} o={o}/>
-  <div className={'quip '+o.mode}><strong>{o.mode==='bad'?r.name+' · '+r.score+'/100':o.mode==='fast'?r.risk:r.name}</strong>{o.mode==='bad'?r.explain:o.mode==='fast'?'Ocena uwzględnia zapas na przesiadki i dostępne prognozy. Sprawdź również komunikaty.':o.openEnd?'Wyrusz o '+at(r.dt)+'. Odliczyliśmy czekanie przed wyjściem.':'Ławka na przystanku będzie tęsknić. Wliczamy też czekanie przed pierwszym odjazdem.'}</div>
+  <div className={'quip '+o.mode}><strong>{o.mode==='bad'?r.name+' · '+r.score+'/100':o.mode==='fast'?r.risk:r.name}</strong>{o.mode==='bad'?r.explain:o.mode==='move'&&o.openEnd?'Wyjdź o '+at(r.dt):null}</div>
   <div className="row actions"><button onClick={save}><Heart size={18} fill={fav?'currentColor':'none'}/>{fav?'Zapisano':'Zapisz trasę'}</button><button className={track?'track':''} onClick={()=>setTrack(!track)}><BellRing size={17}/>{track?'Zakończ śledzenie':'Śledź podróż'}</button></div>
   {track&&<p className="note">Co minutę sprawdzamy alternatywy w otwartej karcie. W trakcie jazdy wybierz „Ratuj mnie”, aby przeliczyć z GPS.</p>}
   {r.legs.map((l,i)=>{
@@ -204,13 +200,13 @@ export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
      {l.op?<><div>{operators[l.op]} {l.num?'· '+l.num:''}</div><div>Kierunek {l.head}</div>{l.op==='PKS'&&<small>Wybrane przystanki odcinka Gdańsk – Kolbudy. Potwierdź kurs w PKS.</small>}
      <small>{l.live?'Prognoza · plan '+at(l.plan)+(l.dt>l.plan?' · +'+Math.round((l.dt-l.plan)/60)+' min':''):'Odjazd planowy'}{l.mean!=null?' · średnie opóźnienie z lokalnych pomiarów '+Math.round(l.mean/60)+' min':''}</small>
      {l.from.request&&<small>Przystanek na żądanie</small>}
-     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><StopTimes arr={s.arr} dep={s.dep}/><span>{s.name}{s.skip?' · pominięty':''}{s.platform?' · per. '+s.platform:''}</span></div>)}</details>}</>:<small>Około {Math.round(l.metres)} m · {l.estimate?'Linia prosta · czas i dystans szacunkowe':l.kind==='walk'?'Pieszo po OSM · '+(o.walkSpeed||5)+' km/h':l.kind==='bike'?'Rower po OSM · '+(o.bikeSpeed||15)+' km/h':'Trasa OSRM · czas szacunkowy'}</small>}
+     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><StopTimes arr={s.arr} dep={s.dep}/><span>{s.name}{s.skip?' · pominięty':''}{s.platform?' · per. '+s.platform:''}</span></div>)}</details>}</>:<small>{Math.round(l.metres)} m{l.estimate?' · dojście szacunkowe, linia prosta':l.kind==='walk'||l.kind==='bike'?'':' · czas szacunkowy'}</small>}
      </div>
      <div className="place"><b>{at(l.arr)}</b><button onClick={()=>onFocus(l.to)}>{l.to.name}</button></div>
      <Platform l={l} s={l.to}/>
     </div>
    </div>
   })}
-  <p className="note">Perony i tory są planowe. Sprawdź tablice na stacji. Odległości piesze są orientacyjne i mogą nie uwzględniać przeszkód. Odcinki dalekobieżne mogą wymagać rezerwacji.</p>
+  {r.legs.some(l=>l.kind==='train'||l.kind==='long')&&<p className="note">Sprawdź peron i tor na tablicy odjazdów.{r.legs.some(l=>l.kind==='long')&&' Pociąg dalekobieżny może wymagać rezerwacji.'}</p>}
  </>
 }

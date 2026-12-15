@@ -144,7 +144,7 @@ export default function CityMap({route,from,to,via,positions,rt,onToggle,onPick,
     const line=L.polyline(path,{weight:wide?(walk?7:10):walk?4:6,color:wide?'white':colors[l.kind],opacity:wide?.94:1,dashArray:walk?'1,8':undefined,lineCap:'round',lineJoin:'round',interactive:!wide}).addTo(g)
     if(!wide){
      points.push(...path)
-     if(walk)line.bindTooltip(l.estimate?'Dojście szacunkowe · linia prosta':'Pieszo po OSM')
+     if(walk)line.bindTooltip(l.estimate?'Dojście szacunkowe · linia prosta':'Pieszo')
      if(!walk){
       const label=((l.op==='SKMT'?'SKM ':'')+(l.line||''))
       if(l.line)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,kind:l.kind})

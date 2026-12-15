@@ -291,8 +291,6 @@ export default function App(){
       {isMove&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>{o.openEnd?'Dodaj godzinę przyjazdu':'Na miejscu do '+at(o.end)}</button>}
       {isFast&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>Zdążę czy nie? {o.deadline?'Do '+at(o.end):'Podaj godzinę przyjazdu'}</button>}
       <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy&&street?'Sprawdzam dojścia · '+street:busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
-      {!res&&!o.off.includes('walk')&&<small className="roadHint">Dojścia po mapie OSM · współrzędne odcinków trafiają do routing.openstreetmap.de</small>}
-      {!res&&!error&&<p className="wink">{o.mode==='bad'?['','Trochę naokoło. Tak dla sportu.','Po co prosto, skoro można z przesiadką?','Cel ten sam. Tylko dzień jakby krótszy.','Pożegnaj się z wolnym popołudniem.'][o.level]:o.mode==='fast'?'Budzik przegrał? Jeszcze jest szansa.':'Bilet okresowy sam się nie wykorzysta.'}</p>}
      </div>
      {error&&<div className="empty">{error}<button onClick={()=>location.reload()}>Odśwież</button></div>}
      {res&&<div ref={section} className="results">
@@ -307,7 +305,6 @@ export default function App(){
       {!r&&<div className="empty"><Route size={36}/><b>{o.mode==='bad'?'Nawet naokoło się nie da.':o.mode==='move'?'W tym oknie czasowym jest za ciasno.':'Nie znaleźliśmy pasującego kursu.'}</b><p>Spróbuj zmienić czas podróży lub wybrać więcej przewoźników.</p><button onClick={()=>M('filters')}>Zmień filtry</button></div>}
       <button className="sourceFoot" onClick={()=>M('data')}><Info size={16}/>Dane, aktualność i ograniczenia</button>
      </div>}
-     {!res&&!busy&&!error&&<div className="tip"><SymbolMode i={modes.indexOf(o.mode)}/><div><b>{titles[modes.indexOf(o.mode)]}</b><p>{hints[modes.indexOf(o.mode)]}</p></div></div>}
     </>}
    </aside>
    <CityMap route={r} via={via} from={o.from} to={o.to} stops={stops} positions={positions} rt={rt} view={view} expanded={expanded}
@@ -320,7 +317,7 @@ export default function App(){
   {modal==='theme'&&<Sheet title="Motyw" close={close}><div className="themeOptions">
     {[['system','Systemowy',Monitor],['light','Jasny',Sun],['dark','Ciemny',Moon]].map(([key,title,Icon])=>
      <button key={key} aria-pressed={theme===key} onClick={()=>{Theme(key);save('theme',key)}}><Icon size={20}/>{title}{theme===key&&<Check size={19}/>}</button>)}
-   </div><p className="note">Motyw obejmuje też mapę. W trybie systemowym zmienia się razem z ustawieniem urządzenia.</p></Sheet>}
+   </div></Sheet>}
   {modal==='time'&&<TimeSheet o={o} now={date.start} today={date.date} close={close} apply={v=>{change(v);close()}}/>}
   {modal==='filters'&&<Filters o={o} defaults={defaults(o.mode)} apply={v=>{remember(v);if(res&&window.matchMedia('(max-width: 800px)').matches)submit(v,true);else change(v);close()}} close={close}/>}
   {['history','favorites'].includes(modal)&&<Sheet title={modal==='history'?'Historia wyszukiwań':'Ulubione trasy'} close={close}>
@@ -330,7 +327,7 @@ export default function App(){
   </Sheet>}
   {modal==='help'&&<Sheet title="Podróżuj, jak Ci się nie śniło." close={close}>{modes.map((k,i)=><div key={k} className="tip"><SymbolMode i={i}/><div><b>{titles[i]}</b><p>{hints[i]}</p></div></div>)}
    <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Przewiń listę do końca, aby sprawdzić późniejsze odjazdy.</p><p>Ekstremalnie szybki wariant dopuszcza przesiadkę bez zapasu na tym samym przystanku lub peronie. Przy zmianie peronu domyślnie liczymy 2 minuty. Na innym przystanku uwzględniamy dystans i Twoje tempo. Sprawdź ryzyko przed wyjściem.</p>
-   <p className="note">Wyszukiwanie adresów korzysta z Photon (OpenStreetMap), któremu przekazywany jest wpisany tekst. Trasy piesze i drogowe korzystają z OSRM. Współrzędne odcinków wysyłamy do routing.openstreetmap.de. Gdy nie uda się potwierdzić dojścia, oznaczamy je jako szacunkowe. Taki odcinek może nie uwzględniać przeszkód.</p>
+   <details><summary>Prywatność wyszukiwania</summary><p>Wpisany adres wysyłamy do usługi Photon. Żeby wyznaczyć drogę, przekazujemy współrzędne początku i końca odcinka do routing.openstreetmap.de.</p></details>
    <button className="textbtn" onClick={()=>M('data')}>Sprawdź źródła danych</button></Sheet>}
   {modal==='data'&&<Sheet title="Rozkłady i dane na żywo" close={close} footer={<button className="primary" disabled={!!update} onClick={()=>{U('rail');worker.current.postMessage({type:'refresh',force:true});worker.current.postMessage({type:'live',force:true})}}><RefreshCw size={18} className={update?'spin':''}/>{update?'Sprawdzam · '+sources[update]:'Sprawdź aktualizacje'}</button>}>
    <p>Przy otwarciu strony i co 4 godziny aktywności sprawdzamy, czy zmieniły się rozkłady. Zmienione pliki pobierają się automatycznie. Pełny zestaw to około 71 MB.</p>
