@@ -1,11 +1,15 @@
 'use client'
 import React,{useEffect,useMemo,useRef,useState} from 'react'
-import {Bus, Plus,Minus,LocateFixed,Scan,Layers,MapPin,Maximize2,Minimize2,ArrowLeft,X} from 'lucide-react'
+import {Bus,ChevronDown, Plus,Minus,LocateFixed,Scan,Layers,MapPin,Maximize2,Minimize2,ArrowLeft,X} from 'lucide-react'
 
-import {vehicleFields,lineName,selectedVehicles,stationTTL} from '../public/vehicles.js'
+import {vehicleFields,lineName,selectedVehicles,stationTTL,vehicleKey} from '../public/vehicles.js'
 import {mapPoint} from './points'
 const esc=s=>String(s??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[k])
 export const colors={train:'#6840ed',long:'#d43c79',bus:'#167be8',trolley:'#008777',tram:'#ed6141',walk:'#4c4a59',taxi:'#ac6404',car:'#2467db',scooter:'#0a8262',bike:'#0a8262'}
+
+function pinIcon(type,caption){
+ return '<div class="endpoint '+type+'"><svg viewBox="0 0 40 48" aria-hidden="true"><path d="M20 46 13 36A18 18 0 1 1 27 36Z" fill="#191a20" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><b>'+caption+'</b></div>'
+}
 
 let loading
 function load(){
@@ -77,16 +81,18 @@ function base(L,map,[tiles,places,refs]){
  labels();map.on('moveend zoomend resize',labels)
  return {grid,layer,labels}
 }
-export default function CityMap({route,from,to,via,positions,onToggle,onPick,show,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
+export default function CityMap({route,from,to,via,positions,onScope,onPick,scope,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
  const ref=useRef(), m=useRef(), callback=useRef(),[ready,readySet]=useState(false),[street,setStreet]=useState(false),[fault,setFault]=useState(false)
  const [tick,setTick]=useState(0)
- const visible=useMemo(()=>selectedVehicles(route,positions),[route,positions,tick])
+ const hasRide=!!route?.legs.some(l=>l.op)
+ const layer=scope==='route'&&!hasRide?'off':scope
+ const visible=useMemo(()=>selectedVehicles(route,positions,Date.now()/1000,layer),[route,positions,tick,layer])
  useEffect(()=>{
-   if(!show||!visible.length)return
+   if(!visible.length)return
    const expires=Math.min(...visible.map(v=>v.time+(v.station?stationTTL:240)))
    const timer=setTimeout(()=>setTick(t=>t+1),Math.max(1,expires*1000-Date.now()+10))
    return()=>clearTimeout(timer)
- },[show,visible])
+ },[visible])
  const viaPick=request?.startsWith('via')
  const picked=viaPick?via?.[+request.slice(3)]?.point:request==='from'?from:to
  const choosePoint=latlng=>{
@@ -111,11 +117,11 @@ export default function CityMap({route,from,to,via,positions,onToggle,onPick,sho
       if(!failed&&(map.getZoom()>14||m.current.street||!bg))osm.addTo(map)
       else map.removeLayer(osm)
     }
-    m.current={map,L,bg,osm,route:L.layerGroup().addTo(map),vehicles:L.layerGroup().addTo(map),check}
+    m.current={map,L,bg,osm,route:L.layerGroup().addTo(map),vehicles:L.layerGroup().addTo(map),icons:new Map(),check}
     map.on('zoomend',check)
     check()
     map.on('click',e=>callback.current(e.latlng))
-    observer=new ResizeObserver(()=>map.invalidateSize());observer.observe(ref.current)
+    observer=new ResizeObserver(()=>map.invalidateSize({pan:false,animate:false}));observer.observe(ref.current)
     readySet(true)
   }).catch(()=>setFault(true))
   return ()=>{dead=true;observer?.disconnect();m.current?.map.remove();m.current=null}
@@ -169,11 +175,9 @@ export default function CityMap({route,from,to,via,positions,onToggle,onPick,sho
      if(!v.point)continue
      const pos=[v.point.lat,v.point.lng]
      points.push(pos)
-     marker(pos,'<div class="endpoint waypoint"><b>'+(i+1)+'</b></div>',900)
+     marker(pos,pinIcon('waypoint',i+1),900)
    }
    m.current.bounds=points.length?L.latLngBounds(points):null
-   if(!request||!map.getSize().x)fit()
-   else map.invalidateSize({animate:false,pan:false})
    if(!points.length)return
    const placed=points.slice(0,2).map(p=>map.latLngToContainerPoint(p))
    for(const {pos,text,kind} of tags){
@@ -186,10 +190,12 @@ export default function CityMap({route,from,to,via,positions,onToggle,onPick,sho
    for(const [i,p] of [from,to].entries()){
      if(!p)continue
      const pos=[p.lat,p.lng]
-     const flip=map.latLngToContainerPoint(pos).x>map.getSize().x*.5
-     marker(pos,'<div class="endpoint '+(i?'finish':'start')+(flip?' flip':'')+'"><b>'+(i?'B':'A')+'</b><span>'+esc(p.name)+'</span></div>',1000+i)
+     marker(pos,pinIcon(i?'finish':'start',i?'B':'A'),1000+i)
    }
  },[ready,from,to,via,route,view,request,expanded])
+ // Redrawing fresh timetable objects updates the geometry and manual Fit bounds.
+ // Camera changes depend only on user navigation and the chosen trip points.
+ const pointsKey=[from,...(via||[]).map(v=>v.point),to].map(p=>p?[p.lat,p.lng].join(','):'').join('|')
  useEffect(()=>{
    if(!ready)return
    const map=m.current.map
@@ -208,24 +214,48 @@ export default function CityMap({route,from,to,via,positions,onToggle,onPick,sho
      }
    })
    return()=>cancelAnimationFrame(frame)
- },[ready,view,request,expanded])
+ },[ready,view,request,expanded,pointsKey])
  useEffect(()=>{
    if(!ready||!focus)return
    m.current.map.setView([focus.lat,focus.lng],15)
  },[ready,focus])
  useEffect(()=>{
    if(!ready)return
-   const {vehicles:g,L}=m.current;g.clearLayers()
-   if(show&&!request)for(const v of visible){
+   const {vehicles:g,L,icons}=m.current
+   const keep=new Set()
+   if(!request)for(const v of visible){
+    const key=vehicleKey(v),previous=icons.get(key)
+    keep.add(key)
     const fields=vehicleFields(v)
     const html='<dl class="vehicleInfo">'+fields.map(([name,value])=>'<dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd>').join('')+'</dl>'
     const stationTime=v.station&&new Date(v.time*1000).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Warsaw'})
     const label=[v.station&&'Ostatnia stacja '+v.station+' '+stationTime,v.line?'Linia '+v.line:'Pojazd',v.head,v.number].filter(Boolean).join(' · ')
-    L.marker([v.lat,v.lng],{title:label,alt:label,zIndexOffset:1400,riseOnHover:true,bubblingMouseEvents:false,
+    if(previous&&previous.label===label){
+      const marker=previous.marker
+      if(previous.lat!==v.lat||previous.lng!==v.lng){
+        marker.setLatLng([v.lat,v.lng])
+        previous.lat=v.lat;previous.lng=v.lng
+      }
+      if(previous.html!==html){
+        marker.setPopupContent(html)
+        previous.html=html
+      }
+      continue
+    }
+    if(previous)g.removeLayer(previous.marker)
+    const marker=L.marker([v.lat,v.lng],{title:label,alt:label,zIndexOffset:1400,riseOnHover:true,bubblingMouseEvents:false,
      icon:L.divIcon({className:v.station?'veh stationReport':'veh',iconSize:[v.station?146:Math.max(40,(v.line?.length||0)*10+12),40],html:'<span>'+(v.station?'<small>Ostatnia stacja · '+esc(stationTime)+'</small>':'')+esc(v.line||'•')+'</span>'})})
      .bindPopup(html,{maxWidth:284,minWidth:204,autoPanPaddingTopLeft:[14,72],autoPanPaddingBottomRight:[12,28]}).addTo(g)
+    // Only the explicit click opening a popup may bring it into view.
+    marker.on('popupopen',e=>{e.popup.options.autoPan=false})
+    marker.on('popupclose',e=>{e.popup.options.autoPan=true})
+    icons.set(key,{marker,label,html,lat:v.lat,lng:v.lng})
    }
- },[ready,visible,show,request])
+   for(const [key,item] of icons)if(!keep.has(key)){
+     g.removeLayer(item.marker)
+     icons.delete(key)
+   }
+ },[ready,visible,request])
  useEffect(()=>{
    if(!ready||!pin)return
    const {map,L}=m.current
@@ -236,9 +266,16 @@ export default function CityMap({route,from,to,via,positions,onToggle,onPick,sho
   {view==='detail'&&<button className="mapBack shadow" onClick={onBack}><ArrowLeft size={19}/>Trasy</button>}
   {!request&&<button className="expandMap shadow square" aria-label={expanded?'Zwiń mapę':'Powiększ mapę'} onClick={onExpand}>{expanded?<Minimize2 size={20}/>:<Maximize2 size={20}/>}</button>}
   <div className="leaf" ref={ref} aria-label="Mapa trasy. Wybierz na niej punkt początkowy lub końcowy."/>
-  {!request&&route?.legs.some(l=>l.op)&&<div className="maptools">
-   <button className={'liveToggle shadow '+(show?'on':'')} aria-pressed={show} onClick={onToggle}><Bus size={19}/>Pojazdy na trasie<i/></button>
-   {show&&!visible.length&&<div className="rtstate shadow" role="status">Brak aktualnych pozycji dla tej trasy</div>}
+  {!request&&<div className="maptools">
+   <label className={'liveToggle shadow '+(layer!=='off'?'on':'')}>
+    <Bus size={19}/><span>{layer==='all'?'Wszystkie pojazdy':layer==='route'?'Pojazdy na trasie':'Pojazdy'}</span><ChevronDown size={16}/>
+    <select aria-label="Pojazdy na mapie" value={layer} onChange={e=>onScope(e.target.value)}>
+     <option value="all">Wszystkie pojazdy</option>
+     <option value="route" disabled={!hasRide}>Tylko na trasie</option>
+     <option value="off">Ukryj pojazdy</option>
+    </select>
+   </label>
+   {layer!=='off'&&!visible.length&&<div className="rtstate shadow" role="status">{layer==='all'?'Brak aktualnych pozycji':'Brak aktualnych pozycji dla tej trasy'}</div>}
   </div>}
   <div className="maplayers"><button title="Zmień mapę" aria-label="Zmień mapę" aria-pressed={street} className={'shadow square '+(street?'dark':'')} onClick={()=>setStreet(!street)}><Layers size={21}/></button></div>
   <div className="mapctrl">

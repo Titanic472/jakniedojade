@@ -1,3 +1,11 @@
+# JAKNIE v8
+
+- Mapa oferuje wszystkie pojazdy, tylko te z trasy lub ukrycie pojazdów. Zapamiętuje wybór w przeglądarce.
+- Automatyczne aktualizacje zachowują położenie i zoom mapy. Przebieg podróży oznaczają pinezki A, B i numery punktów pośrednich.
+- W szczegółach widać strzałki przyjazdu i odjazdu oraz dostępne numery peronów i torów na stacjach pośrednich.
+- Każde kliknięcie wcześniejszych połączeń sprawdza poprzednie 5 minut. Pusty przedział nie zatrzymuje dalszego wyszukiwania.
+- Domyślna godzina wyjazdu odpowiada bieżącej minucie w Polsce, także w nocy.
+
 # JAKNIE v7
 
 - Pierwsze połączenie można otworzyć w trakcie wyszukiwania. Pozostałe propozycje doczytują się w tle. Na obu końcach listy są przyciski kolejnych odjazdów.

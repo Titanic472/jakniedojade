@@ -49,6 +49,13 @@ assert.deepEqual(selectedVehicles(route,[...ghosts,observation],now),[observatio
 const gps={...observation,station:null}
 assert.deepEqual(selectedVehicles(route,[gps,observation],now),[gps])
 assert.deepEqual(selectedVehicles(route,[gps],now+250),[])
+const unassigned={lat:54.3,lng:18.5,time:now,src:'ZTM',number:'9'}
+const vehicles=[gps,observation,unassigned,ghosts[0],{...unassigned,number:'8',time:now-241},{...gps,trip:'cancelled',cancelled:true}]
+assert.deepEqual(selectedVehicles(null,vehicles,now,'all'),[gps,unassigned,ghosts[0]])
+assert.deepEqual(selectedVehicles(route,vehicles,now,'all'),[gps,unassigned,ghosts[0]])
+assert.deepEqual(selectedVehicles(route,vehicles,now,'route'),[gps])
+assert.deepEqual(selectedVehicles(route,vehicles,now,'off'),[])
+console.log('PASS all / route / hidden, unmatched GPS, stale and cancelled fixes')
 console.log('PASS absolute timestamps, separate arrival/departure, unknown vs zero, SKM and selected vehicles only')
 if(process.argv[2]){
  const bytes=readFileSync(process.argv[2]),db=net.sets[0],now=decode(bytes).time

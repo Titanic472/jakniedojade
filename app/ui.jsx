@@ -155,12 +155,12 @@ function formatted(t,seconds){
  const d=Math.floor(t/86400),s=(t%60+60)%60
  return at(t)+(seconds&&s?':'+ft(s):'')+(d?' '+(d>0?'+':'')+d:'')
 }
-export function EventTime({value,plan,live,label='',seconds=false}){
- if(!live||plan==null)return <time>{label}{formatted(value,seconds)}</time>
- if(value===plan)return <time className="onTime" title="Punktualnie">{label}{formatted(value,seconds)}</time>
+export function EventTime({value,plan,live,seconds=false}){
+ if(!live||plan==null)return <time>{formatted(value,seconds)}</time>
+ if(value===plan)return <time className="onTime" title="Punktualnie">{formatted(value,seconds)}</time>
  const precise=seconds||Math.floor(value/60)===Math.floor(plan/60)
  return <span className="eventTime">
-   <del title="Według rozkładu">{label}{formatted(plan,precise)}</del>
+   <del title="Według rozkładu">{formatted(plan,precise)}</del>
    <time title="Według danych na żywo">{formatted(value,precise)}</time>
  </span>
 }
@@ -185,17 +185,23 @@ export function Result({r,o,selected,open}){
   <span className="bottom"><span className={'mark '+o.mode}>{o.mode==='bad'?r.name+' · '+r.score+'/100':o.mode==='move'?(o.openEnd&&r.recommended?'Wyjdź o '+at(r.dt)+' · ':'')+r.name:r.recommended?'Nasz wybór · '+r.risk:r.risk}</span></span>
  </button>
 }
-function Platform({l,s}){
+function Platform({l,s,intermediate=false}){
  if(!['train','long'].includes(l.kind))return null
- return <div className="platform">{s.platform?'Peron '+s.platform+(s.track?' · tor '+s.track:''):'Brak numeru peronu w rozkładzie'}</div>
+ const text=[s.platform&&'Peron '+s.platform,s.track&&(s.platform?'tor ':'Tor ')+s.track].filter(Boolean).join(' · ')
+ if(intermediate&&!text)return null
+ return <span className="platform">{text||'Brak numeru peronu w rozkładzie'}</span>
+}
+function StopEvent({arrival=false,...time}){
+ const title=arrival?'Przyjazd':'Odjazd'
+ return <span className="stopEvent"><span role="img" aria-label={title} title={title}>{arrival?'↓':'↑'}</span> <EventTime {...time} seconds/></span>
 }
 export function StopTimes({arr,dep,planArr,planDep,arrLive,depLive}){
  if(dep==null||arr===dep&&(!arrLive&&!depLive||planArr===planDep)){
    return <EventTime value={arr} plan={planArr} live={arrLive||depLive} seconds/>
  }
  return <span className="stopTimes">
-   <EventTime value={arr} plan={planArr} live={arrLive} label="Przyj. " seconds/>
-   <EventTime value={dep} plan={planDep} live={depLive} label="Odj. " seconds/>
+   <StopEvent arrival value={arr} plan={planArr} live={arrLive}/>
+   <StopEvent value={dep} plan={planDep} live={depLive}/>
  </span>
 }
 export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
@@ -222,7 +228,7 @@ export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
      {l.op?<><div>{operators[l.op]} {l.num?'· '+l.num:''}</div><div>Kierunek {l.head}</div>{l.op==='PKS'&&<small>Wybrane przystanki odcinka Gdańsk – Kolbudy. Potwierdź kurs w PKS.</small>}
      {l.mean!=null&&<small>Średnie opóźnienie z lokalnych pomiarów {Math.round(l.mean/60)} min</small>}
      {l.from.request&&<small>Przystanek na żądanie</small>}
-     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><StopTimes {...s}/><span>{s.name}{s.skip?' · pominięty':''}{s.platform?' · per. '+s.platform:''}</span></div>)}</details>}</>:<small>{Math.round(l.metres)} m{l.estimate?' · dojście szacunkowe, linia prosta':l.kind==='walk'||l.kind==='bike'?'':' · czas szacunkowy'}</small>}
+     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><StopTimes {...s}/><span>{s.name}{s.skip?' · pominięty':''}<Platform l={l} s={s} intermediate/></span></div>)}</details>}</>:<small>{Math.round(l.metres)} m{l.estimate?' · dojście szacunkowe, linia prosta':l.kind==='walk'||l.kind==='bike'?'':' · czas szacunkowy'}</small>}
      </div>
      <div className="place"><b><EventTime value={l.arr} plan={l.to.planArr} live={l.op&&l.to.arrLive}/></b><button onClick={()=>onFocus(l.to)}>{l.to.name}</button></div>
      <Platform l={l} s={l.to}/>

@@ -98,7 +98,8 @@ function liveStatus(){
    const trips=statuses[updates]?.fresh?live[src]:{}
    for(const p of positions[key]||[])if(now-p[4]<240&&Number.isFinite(p[0])&&Number.isFinite(p[1])){
      const v=vehicleInfo(db,p,trips)
-     if(v.trip)vehicles.push(v)
+     // A valid GPS fix can exist without an unambiguous timetable match.
+     if(!v.cancelled)vehicles.push(v)
    }
  }
  if(statuses.trains?.fresh)vehicles.push(...railObservations(net.sets.find(d=>d.src==='rail'),live.rail,now))

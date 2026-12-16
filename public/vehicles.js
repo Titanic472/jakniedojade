@@ -72,7 +72,7 @@ export function vehicleInfo(db,row,trips={}){
  const delay=update?.noData?undefined:t&&dest?
    eventDelay(update,'a',serviceDate,start+t.a[next])??eventDelay(update,'d',serviceDate,start+t.d[next])??rt?.delay:rt?.delay
  const speed=Number.isFinite(meta.speed)&&meta.speed>=0?Math.round(meta.speed*3.6):undefined
- return {lat,lng,time,src:db.src,trip:rt?.cancel?undefined:trip,serviceDate,line:lineName(service?.op,service?.line,num),head:t?.head,number:meta.number,kind:types[service?.kind],
+ return {lat,lng,time,src:db.src,trip,serviceDate,cancelled:!!rt?.cancel,line:lineName(service?.op,service?.line,num),head:t?.head,number:meta.number,kind:types[service?.kind],
     agency:agencies[db.src],operator:meta.operator||rail[service?.op],delay,speed,nextName}
 }
 // PLK publishes stop observations. Never animate a guessed point between stations.
@@ -101,12 +101,17 @@ export function railObservations(db,trips,now){
  }
  return rows
 }
-export function selectedVehicles(route,positions,now=Date.now()/1000){
+export function vehicleKey(v){
+ if(v.trip&&v.serviceDate)return v.src+'@'+v.serviceDate+'@'+v.trip
+ return v.src+'@gps@'+(v.number||[v.lat,v.lng,v.line].join(','))
+}
+export function selectedVehicles(route,positions,now=Date.now()/1000,scope='route'){
+ if(scope==='off'||scope==='route'&&!route)return []
  const selected=new Map()
  for(const v of positions){
-   if(!v.trip||!v.serviceDate||!(now-v.time<(v.station?stationTTL:240)&&v.time<=now+90))continue
-   if(!route?.legs.some(l=>l.op&&l.trip===v.trip&&l.serviceDate===v.serviceDate&&l.from.src===v.src))continue
-   const key=v.src+'@'+v.serviceDate+'@'+v.trip,prev=selected.get(key)
+   if(v.cancelled||!(now-v.time<(v.station?stationTTL:240)&&v.time<=now+90))continue
+   if(scope!=='all'&&(!v.trip||!v.serviceDate||!route?.legs.some(l=>l.op&&l.trip===v.trip&&l.serviceDate===v.serviceDate&&l.from.src===v.src)))continue
+   const key=vehicleKey(v),prev=selected.get(key)
    if(!prev||(prev.station&&!v.station)||!!prev.station===!!v.station&&v.time>prev.time)selected.set(key,v)
  }
  return [...selected.values()]

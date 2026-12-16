@@ -1,3 +1,4 @@
+import {earlierStep} from '../public/paging.js'
 // Service dates and trip IDs distinguish a repeated line from the same itinerary.
 export function makePage(response,after=null,before=null){
  return {...response,after,list:response.list.map(r=>({...r,after,before}))}
@@ -14,9 +15,10 @@ export function addPage(previous,response){
    roadFailed:previous.roadFailed||response.roadFailed}
 }
 export function addEarlier(previous,response,before){
+ const earlierCursor=before-earlierStep
  const known=new Set(previous.list.map(r=>r.uid))
- const fresh=makePage(response,null,before).list.filter(r=>!known.has(r.uid)&&r.dt<before)
- return {...previous,list:[...fresh,...previous.list],noEarlier:!fresh.length,
+ const fresh=makePage(response,null,before).list.filter(r=>!known.has(r.uid)&&r.dt>=earlierCursor&&r.dt<before)
+ return {...previous,list:[...fresh,...previous.list],earlierCursor,emptyEarlier:!fresh.length,
    roadFailed:previous.roadFailed||response.roadFailed}
 }
 export function updatePage(previous,response,after,before=null){
@@ -24,12 +26,12 @@ export function updatePage(previous,response,after,before=null){
  const same=r=>r.after===after&&r.before===before
  if(!previous.list.some(same))return fresh
  const rest=previous.list.filter(r=>!same(r))
- if(!rest.length&&before==null)return fresh
+ if(!rest.length&&before==null)return {...fresh,earlierCursor:previous.earlierCursor,emptyEarlier:previous.emptyEarlier}
  const ids=new Set(rest.map(r=>r.uid))
  const early=rest.filter(r=>r.before!=null)
  const main=rest.filter(r=>r.before==null)
  if(before!=null){
-   const batch=fresh.list.filter(r=>!ids.has(r.uid)&&r.dt<before)
+   const batch=fresh.list.filter(r=>!ids.has(r.uid)&&r.dt>=before-earlierStep&&r.dt<before)
    return {...previous,list:[...[...early,...batch].sort((a,b)=>a.dt-b.dt),...main]}
  }
  const prior=main.filter(r=>(r.after??-Infinity)<(after??-Infinity))

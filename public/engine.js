@@ -473,10 +473,9 @@ function single(net,query,live,shared){
  if(fast||earlier)candidates.sort((a,b)=>a.departure-b.departure||b.score-a.score)
  let batch=candidates.slice(0,PAGE_SIZE)
  if(earlier&&batch.length){
-   // Take the nearest earlier departures, keeping ties and their continuations.
-   let start=Math.max(0,candidates.length-PAGE_SIZE)
-   while(start&&candidates[start-1].departure===candidates[start].departure)start--
-   batch=candidates.slice(start).flatMap(r=>variants.get(r.firstRun)||[r])
+   // A previous page covers exactly five minutes. Do not truncate a busy
+   // interval and silently lose departures when its cursor moves to the start.
+   batch=fast?candidates.flatMap(r=>variants.get(r.firstRun)||[r]):candidates.slice(-PAGE_SIZE)
  }else if(fast&&batch.length){
    const bestIndex=candidates.findIndex(a=>a.uid===bestUid)
    let size=Math.max(PAGE_SIZE,bestIndex+1)

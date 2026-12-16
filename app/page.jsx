@@ -4,6 +4,7 @@ import {TrainFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftR
 import CityMap from './Map'
 import {pointKey} from './points'
 import {makePage,addPage,addEarlier,updatePage} from './results'
+import {earlierStep} from '../public/paging.js'
 import {plusDay} from '../public/engine.js'
 import {zone,ft,at,sec,day,iso,dur,km,count,modes,titles,labels,hints,levels,operators,kinds,SymbolMode,Field,ModeSelect,Sheet,TimeSheet,Filters,Strategy,Result,Itinerary} from './ui'
 import {defaults,stored,remember,read,save} from './preferences'
@@ -19,9 +20,6 @@ function clock(){
 }
 function initial(){
  const c=clock()
- if(c.start>=21*3600)c.date=plusDay(c.date,1)
- if(c.start>=21*3600||c.start<6*3600)c.start=8*3600
- else c.start=Math.ceil(c.start/900)*900
  return {...stored(c.start),via:[],...c,from:null,to:null}
 }
 const sources={rail:'Kolej · PKP PLK',ZTM:'ZTM Gdańsk',ZKM:'ZKM Gdynia',MZK:'MZK Wejherowo',PKS:'PKS Gdańsk · fragment'}
@@ -30,9 +28,12 @@ const identity=o=>[o.mode,pointKey(o.from),pointKey(o.to),o.off.join(),o.profile
 const timeStamp=t=>new Date(t).toLocaleString('pl-PL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:zone})
 const similar=(a,b)=>a.uid===b.uid
 export default function App(){
- const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[show,Show]=useState(true),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
+ const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[scope,Scope]=useState('route'),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
  const [theme,Theme]=useState('system')
+ const autoTime=useRef(true)
  useEffect(()=>{
+   const layer=read('vehicles')
+   if(['route','all','off'].includes(layer))Scope(layer)
    const value=read('theme')
    if(['system','light','dark'].includes(value))Theme(value)
  },[])
@@ -49,8 +50,14 @@ export default function App(){
  const [pin,Pin]=useState(null),[street,Street]=useState(0)
  const anchor=useRef(),refreshDue=useRef(false),refreshPages=useRef([]),pagePending=useRef(false),returnTop=useRef(null),restore=useRef(false)
  const worker=useRef(),seq=useRef(0),qref=useRef(),current=useRef(),toast=useRef(),panel=useRef(),section=useRef(),check=useRef(false),loaded=useRef(false)
- current.current={o,res,idx,track,show,details}
+ current.current={o,res,idx,track,scope,details}
  const date=clock(),r=res?.list[idx],fav=favs.some(f=>identity(f)===identity(o))
+ const earlierEnd=res?.earlierCursor??o.start
+ const range=end=>{
+   const begin=end-earlierStep
+   const prefix=begin<0?day(plusDay(o.date,Math.floor(begin/86400))).slice(0,5)+' · ':''
+   return prefix+at(begin)+'–'+at(end)
+ }
  const view=request?'pick':details&&r?'detail':res?'list':'form'
  useLayoutEffect(()=>{
    if(anchor.current&&view==='list'&&panel.current){
@@ -61,6 +68,20 @@ export default function App(){
    }
    anchor.current=null
  },[res,view])
+ useEffect(()=>{
+   if(view!=='form'||!autoTime.current||busy||modal==='time')return
+   let timer
+   function tick(){
+     if(!autoTime.current)return
+     clearTimeout(timer)
+     const now=clock()
+     O(prev=>prev.date===now.date&&prev.start===now.start?prev:{...prev,...now})
+     timer=setTimeout(tick,60000-Date.now()%60000+25)
+   }
+   tick()
+   document.addEventListener('visibilitychange',tick)
+   return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',tick)}
+ },[view,busy,modal])
  function clearPending(){
    pagePending.current=false;LoadingMore(false)
  }
@@ -107,7 +128,7 @@ export default function App(){
    const old=current.current
    const sameStart=pointKey(form.from)===pointKey(old.o.from)
    const selected=page||(quiet&&sameStart?old.res?.list[old.idx]:null)
-   const before=append==='earlier'?Math.min(...old.res.list.map(r=>r.dt)):append?null:selected?.before??null
+   const before=append==='earlier'?(old.res.earlierCursor??form.start):append?null:selected?.before??null
    const after=append&&append!=='earlier'?old.res?.next:append?null:selected?.after??null
    if(quiet&&pagePending.current&&!append)return
    if(after!=null)normalized.after=after
@@ -131,7 +152,7 @@ export default function App(){
    const earlier=direction==='earlier'
    if(!latest.res||latest.res.partial||latest.details&&direction!=='background')return
    if(pagePending.current&&!(earlier&&pagePending.current==='background'))return
-   if(earlier?latest.res.noEarlier:latest.res.next==null)return
+   if(!earlier&&latest.res.next==null)return
    pagePending.current=direction;LoadingMore(direction)
    submit(latest.o,false,true,false,direction)
  }
@@ -240,7 +261,7 @@ export default function App(){
          if(old.res){
            const earlier=append==='earlier'
            const updated=earlier?addEarlier(old.res,d,before):addPage(old.res,d)
-           if(earlier&&d.list.length&&panel.current&&!old.details){
+           if(earlier&&updated.list.length>old.res.list.length&&panel.current&&!old.details){
              anchor.current=updated.list.length-old.res.list.length
            }
            I(Math.max(0,updated.list.findIndex(x=>x.uid===old.res.list[old.idx]?.uid)))
@@ -271,7 +292,7 @@ export default function App(){
     if(document.visibilityState==='visible'){
       w.postMessage({type:'refresh'})
       const c=current.current
-      if(c.track||c.show||c.o.date===clock().date)w.postMessage({type:'live'})
+      if(c.track||c.scope==='all'||c.scope==='route'&&c.res||c.o.date===clock().date)w.postMessage({type:'live'})
       else P([])
     }
   },60000)
@@ -346,25 +367,26 @@ export default function App(){
         <button className="addVia" onClick={()=>change({via:[...via,{point:null,minutes:0}]})}><Plus size={17}/>Dodaj punkt pośredni</button>
       </div>
       <div className="when">
-       <button className="date" onClick={()=>M('time')}><CalendarDays size={18}/>{o.date===date.date?'Dzisiaj':o.date===plusDay(date.date,1)?'Jutro':o.date?day(o.date).slice(0,5):'Data'}<i/><Clock3 size={18}/>{at(o.start)}{(isMove&&!o.openEnd||isFast&&o.deadline)?'–'+at(o.end):''}<ChevronDown size={16}/></button>
+       <button className="date" onClick={()=>M('time')}><CalendarDays size={18}/>{o.date===date.date?'Dzisiaj':o.date===plusDay(date.date,1)?'Jutro':o.date?day(o.date).slice(0,5):'Data'}<i/><Clock3 size={18}/>{o.date?at(o.start):'–:–'}{(isMove&&!o.openEnd||isFast&&o.deadline)?'–'+at(o.end):''}<ChevronDown size={16}/></button>
        <button onClick={()=>M('filters')}><SlidersHorizontal size={18}/>Filtry{countOff>0&&<b>{countOff}</b>}</button>
       </div>
       <Strategy o={o} change={configure}/>
       {isMove&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>{o.openEnd?'Dodaj godzinę przyjazdu':'Na miejscu do '+at(o.end)}</button>}
       {isFast&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>Zdążę czy nie? {o.deadline?'Do '+at(o.end):'Podaj godzinę przyjazdu'}</button>}
-      <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy&&street?'Sprawdzam dojścia · '+street:busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
+      <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(autoTime.current?{...o,...clock()}:o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy&&street?'Sprawdzam dojścia · '+street:busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
      </div>
      {error&&<div className="empty">{error}<button onClick={()=>location.reload()}>Odśwież</button></div>}
      {res&&<div ref={section} className="results">
       <div className="between"><h2>{res.list.length?'Propozycje tras':'Brak połączeń'}{res.list.length>0&&<span>{res.list.length}</span>}</h2><button className="save" onClick={setFav} title="Zapisz w ulubionych"><Heart size={19} fill={fav?'currentColor':'none'}/>{fav?'Zapisano':'Zapisz'}</button></div>
       {missing.length>0&&<button className="alert" onClick={()=>M('data')}><TriangleAlert size={18}/>Brak rozkładu na ten dzień · {missing.map(x=>sources[x.src]).join(', ')}</button>}
       {res.roadFailed&&<p className="note">Część tras drogowych jest niedostępna.</p>}
-      {r&&!res.partial&&<div className="later earlier" aria-live="polite">
-       {res.noEarlier?<span>Brak wcześniejszych połączeń w ciągu 24 godzin.</span>:
-        <button disabled={!!loadingMore&&loadingMore!=='background'} onClick={()=>more('earlier')}>
-         {loadingMore==='earlier'?<LoaderCircle className="spin" size={19}/>:<ArrowUp size={18}/>}
-         {loadingMore==='earlier'?'Szukam wcześniejszych odjazdów…':'Pokaż wcześniejsze połączenia'}
-        </button>}
+      {!res.partial&&<div className="later earlier" aria-live="polite">
+       <button disabled={!!loadingMore&&loadingMore!=='background'} onClick={()=>more('earlier')}>
+        {loadingMore==='earlier'?<LoaderCircle className="spin" size={19}/>:<ArrowUp size={18}/>}
+        {loadingMore==='earlier'?'Szukam wcześniejszych odjazdów…':'Pokaż wcześniejsze połączenia'}
+        {loadingMore!=='earlier'&&<small>{range(earlierEnd)}</small>}
+       </button>
+       {res.emptyEarlier&&loadingMore!=='earlier'&&<span>Brak połączeń w przedziale {range(earlierEnd+earlierStep)}.</span>}
       </div>}
       {res.list.map((x,i)=><Result key={x.uid} r={x} o={prepare(o)} selected={idx===i} open={()=>showDetail(i)}/>)}
       {r&&<div className="later" aria-live="polite">
@@ -378,8 +400,11 @@ export default function App(){
     </>}
    </aside>
    <CityMap route={r} via={via} from={o.from} to={o.to} stops={stops} positions={positions} view={view} expanded={expanded}
-      onExpand={()=>Expand(!expanded)} onBack={backToList} show={show}
-      onToggle={()=>{Show(!show);if(!show)worker.current.postMessage({type:'live',force:true})}}
+      onExpand={()=>Expand(!expanded)} onBack={backToList} scope={scope}
+      onScope={value=>{
+        Scope(value);save('vehicles',value)
+        if(value!=='off')worker.current.postMessage({type:'live',force:true})
+      }}
       pin={pin} pinSet={Pin} onPick={pick} request={request} focus={focus} locate={which=>locate(which)}/>
    {alt&&<div className="alternative shadow"><b>{alt.invalid?'Sprawdź zmieniony plan':'Zmiana czasu przejazdu'}</b><p>{alt.data.list[0]?'Nowa propozycja od '+alt.form.from.name+' · przyjazd '+at(alt.data.list[0].arr):'Nie znaleziono alternatyw.'}</p><button onClick={()=>{O(alt.form);R(alt.data);I(0);D(false);T(false);Alt(null);Expand(false)}}>Zobacz wyniki</button><button onClick={()=>Alt(null)}>Zamknij</button></div>}
   </div>
@@ -388,15 +413,15 @@ export default function App(){
     {[['system','Systemowy',Monitor],['light','Jasny',Sun],['dark','Ciemny',Moon]].map(([key,title,Icon])=>
      <button key={key} aria-pressed={theme===key} onClick={()=>{Theme(key);save('theme',key)}}><Icon size={20}/>{title}{theme===key&&<Check size={19}/>}</button>)}
    </div></Sheet>}
-  {modal==='time'&&<TimeSheet o={o} now={date.start} today={date.date} close={close} apply={v=>{configure(v);close()}}/>}
+  {modal==='time'&&<TimeSheet o={o} now={date.start} today={date.date} close={close} apply={v=>{autoTime.current=false;configure(v);close()}}/>}
   {modal==='filters'&&<Filters o={o} defaults={defaults(o.mode)} apply={v=>{configure(v,!!res&&window.matchMedia('(max-width: 800px)').matches);close()}} close={close}/>}
   {['history','favorites'].includes(modal)&&<Sheet title={modal==='history'?'Historia wyszukiwań':'Ulubione trasy'} close={close}>
-   {(modal==='history'?history:favs).map((s,i)=><div className="saved" key={i}><button onClick={()=>{close();Expand(false);submit({...defaults(s.mode),...s,via:s.via||[],date:s.date<date.date?date.date:s.date},true)}}><b>{[s.from,...(s.via||[]).map(v=>v.point),s.to].map(p=>p.name).join(' – ')}</b><small>{labels[modes.indexOf(s.mode)]} · {day(s.date)} · {at(s.start)}</small></button><button aria-label="Usuń" onClick={()=>{const a=(modal==='history'?history:favs).filter((_,j)=>i!==j);save(modal,a);(modal==='history'?H:F)(a)}}><Trash2 size={18}/></button></div>)}
+   {(modal==='history'?history:favs).map((s,i)=><div className="saved" key={i}><button onClick={()=>{close();Expand(false);autoTime.current=false;submit({...defaults(s.mode),...s,via:s.via||[],date:s.date<date.date?date.date:s.date},true)}}><b>{[s.from,...(s.via||[]).map(v=>v.point),s.to].map(p=>p.name).join(' – ')}</b><small>{labels[modes.indexOf(s.mode)]} · {day(s.date)} · {at(s.start)}</small></button><button aria-label="Usuń" onClick={()=>{const a=(modal==='history'?history:favs).filter((_,j)=>i!==j);save(modal,a);(modal==='history'?H:F)(a)}}><Trash2 size={18}/></button></div>)}
    {!(modal==='history'?history:favs).length&&<div className="empty"><Heart size={30}/><p>{modal==='history'?'Tu trafią Twoje podróże. Nawet te, które skończyły się na kanapie.':'Przy propozycjach tras wybierz „Zapisz”, by wrócić tu do swoich ustawień.'}</p></div>}
    <p className="note">Zapis tylko w tej przeglądarce. Po wybraniu trasy z przeszłości sprawdzimy te same godziny na dzisiaj.</p>
   </Sheet>}
   {modal==='help'&&<Sheet title="Podróżuj, jak Ci się nie śniło." close={close}>{modes.map((k,i)=><div key={k} className="tip"><SymbolMode i={i}/><div><b>{titles[i]}</b><p>{hints[i]}</p></div></div>)}
-   <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Na górze listy znajdziesz wcześniejsze odjazdy, a na dole późniejsze.</p><p>Ekstremalnie szybki wariant dopuszcza przesiadkę bez zapasu na tym samym przystanku lub peronie. Przy zmianie peronu domyślnie liczymy 2 minuty. Na innym przystanku uwzględniamy dystans i Twoje tempo. Sprawdź ryzyko przed wyjściem.</p>
+   <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Przyciskiem nad listą sprawdzisz poprzednie 5 minut, a pod listą znajdziesz późniejsze odjazdy.</p><p>Ekstremalnie szybki wariant dopuszcza przesiadkę bez zapasu na tym samym przystanku lub peronie. Przy zmianie peronu domyślnie liczymy 2 minuty. Na innym przystanku uwzględniamy dystans i Twoje tempo. Sprawdź ryzyko przed wyjściem.</p>
    <details><summary>Prywatność wyszukiwania</summary><p>Wpisany adres wysyłamy do usługi Photon. Żeby wyznaczyć drogę, przekazujemy współrzędne początku i końca odcinka do routing.openstreetmap.de.</p></details>
    <button className="textbtn" onClick={()=>M('data')}>Sprawdź źródła danych</button></Sheet>}
   {modal==='data'&&<Sheet title="Rozkłady i dane na żywo" close={close} footer={<button className="primary" disabled={!!update} onClick={()=>{U('rail');worker.current.postMessage({type:'refresh',force:true});worker.current.postMessage({type:'live',force:true})}}><RefreshCw size={18} className={update?'spin':''}/>{update?'Sprawdzam · '+sources[update]:'Sprawdź aktualizacje'}</button>}>
@@ -404,7 +429,7 @@ export default function App(){
    {stats.map(s=><div key={s.src} className="dbRow"><b>{sources[s.src]}</b><span>{day(s.first)} – {day(s.last)}</span><small>Pobrano {timeStamp(s.date)} · {s.stops} przystanków</small><small>{s.error?'Nie udało się sprawdzić nowej wersji. Używamy ostatniego poprawnego pliku.':s.checked?'Sprawdzono '+timeStamp(s.checked):'Oczekuje na sprawdzenie'}</small></div>)}
    <h3>Dane w czasie rzeczywistym</h3>
    {Object.entries({trains:'Kolej · czasy przejazdu',gd:'Gdańsk · GPS i prognozy',ga:'Gdynia · prognozy',gps:'Gdynia · GPS'}).map(([k,v])=><div className="dbRow" key={k}><b>{v}</b><span>{rt[k]?.fresh&&Date.now()/1000-rt[k].time<240?timeStamp(rt[k].time*1000):'Brak świeżych danych'}</span></div>)}
-   <p className="note">Po 4 minutach od publikacji pomijamy nieświeże prognozy. Dane na żywo dotyczą tylko dopasowanych kursów. Dla MZK Wejherowo dostępny jest rozkład planowy. Na kolei pokazujemy ostatnią potwierdzoną stację, jeśli pomiar ma mniej niż 12 minut. Numer peronu pochodzi z rozkładu kolejowego.</p>
+   <p className="note">Po 4 minutach od publikacji pomijamy nieświeże prognozy. Na mapie możesz włączyć wszystkie dostępne pojazdy albo tylko te z trasy. Godziny na żywo dotyczą dopasowanych kursów. Dla MZK Wejherowo dostępny jest rozkład planowy. Na kolei pokazujemy ostatnią potwierdzoną stację, jeśli pomiar ma mniej niż 12 minut. Numer peronu pochodzi z rozkładu kolejowego.</p>
    <h3>Komunikaty ZTM Gdańsk</h3>{alerts.length?alerts.map((a,i)=><p key={i}>{a}</p>):<p className="note">Brak pobranych komunikatów. Sprawdź informacje u przewoźnika.</p>}
    <h3>Źródła i zakres</h3>
    <p className="credits"><a href="https://www.ztm.gda.pl/otwarty_ztm">Zarząd Transportu Miejskiego w Gdańsku</a> · <a href="https://www.otwartedane.gdynia.pl/">ZDM Gdynia / ZKM</a> (CC BY). <a href="https://www.plk-sa.pl/klienci-i-kontrahenci/api-otwarte-dane">PKP Polskie Linie Kolejowe S.A.</a> · <a href="https://mkuran.pl/gtfs/">Mikołaj Kuranowski</a> (GTFS kolei i MZK Wejherowo, aktualizacje kolejowe CC BY 4.0). Dane przetworzone na potrzeby planera.</p><p className="credits"><a href="https://www.pks.gdansk.pl/wp-content/uploads/2026/10/854-856-Remontowy-02112026.pdf">PKS Gdańsk 854 i 856</a> · wybrane kursy i przystanki między Gdańskiem a Kolbudami z tabeli od 02.11.2026. Sprawdzamy numer wydania. Po zmianie tabela wymaga ponownego importu. Zakres zależy od opublikowanych kursów. Nie obejmuje wszystkich linii prywatnych i gminnych. Mapa regionalna © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL), OpenFreeMap i OpenMapTiles. Trasy drogowe OSRM, adresy Photon.</p>
