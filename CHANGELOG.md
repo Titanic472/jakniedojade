@@ -1,3 +1,7 @@
+# JAKNIE v10
+
+- Litery A i B oraz numery punktów pośrednich są częścią grafiki pinezki. Warstwa tła nie zasłania już oznaczeń. Pinezki mają pierwszeństwo przed etykietami pojazdów.
+
 # JAKNIE v9
 
 - Rozkłady jazdy można przeglądać po linii, przystanku oraz numerze lub nazwie pociągu. Wybierz dzień i zawęź wyniki godziną lub kierunkiem.

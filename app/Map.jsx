@@ -8,8 +8,18 @@ const esc=s=>String(s??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&a
 export const colors={train:'#6840ed',long:'#d43c79',bus:'#167be8',trolley:'#008777',tram:'#ed6141',walk:'#4c4a59',taxi:'#ac6404',car:'#2467db',scooter:'#0a8262',bike:'#0a8262'}
 
 const regionalBounds=[[53.9,17.4],[55.03,19.5]]
-function pinIcon(type,caption){
- return '<div class="endpoint '+type+'"><svg width="40" height="48" viewBox="0 0 40 48" aria-hidden="true"><path d="M20 46 13 36A18 18 0 1 1 27 36Z" fill="#191a20" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><b>'+caption+'</b></div>'
+// Leaflet gives SVGs their own z-index. Paint the caption inside the same
+// graphic as the pin so no sibling layer can cover just the letter.
+export function pinIcon(type,number,shared=false){
+ const text=type==='start'?'A':type==='finish'?'B':String(number)
+ const fill=type==='start'?'#fff':type==='finish'?'#ffda32':'#d7cafe'
+ const label=type==='start'?'Start A':type==='finish'?'Cel B':'Punkt pośredni '+text
+ const rotation=shared?' transform="rotate('+(type==='start'?46:-46)+' 20 19)"':''
+ return `<svg xmlns="http://www.w3.org/2000/svg" class="endpoint ${type}${shared?' shared':''}" width="40" height="48" viewBox="0 0 40 48" role="img" aria-label="${esc(label)}">
+  <path d="M20 46 13 36A18 18 0 1 1 27 36Z" fill="#191a20" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="20" cy="19" r="14" fill="${fill}"/>
+  <text x="20" y="25" text-anchor="middle" fill="#111" font-family="Manrope,sans-serif" font-size="${text.length>1?15:18}" font-weight="800"${rotation}>${esc(text)}</text>
+ </svg>`
 }
 
 let loading
@@ -162,7 +172,7 @@ export default function CityMap({onVehicle,timetable=false,route,from,to,via,pos
    const legs=route?.legs||[]
    function marker(pos,html,top=0){
      const isPin=top>=900
-     return L.marker(pos,{keyboard:false,interactive:false,zIndexOffset:top,icon:L.divIcon({className:isPin?'routePin':'custom',iconSize:isPin?[40,48]:[0,0],iconAnchor:isPin?[20,47]:[0,0],html})}).addTo(g)
+     return L.marker(pos,{keyboard:false,interactive:false,zIndexOffset:isPin?top+1200:top,icon:L.divIcon({className:isPin?'routePin':'custom',iconSize:isPin?[40,48]:[0,0],iconAnchor:isPin?[20,47]:[0,0],html})}).addTo(g)
    }
    for(const wide of [true,false])legs.forEach((l,i)=>{
     const path=l.path
@@ -204,8 +214,7 @@ export default function CityMap({onVehicle,timetable=false,route,from,to,via,pos
      if(!p)continue
      const pos=[p.lat,p.lng]
      const shared=from&&to&&from.lat===to.lat&&from.lng===to.lng
-     const type=(i?'finish':'start')+(shared?' shared':'')
-     marker(pos,pinIcon(type,i?'B':'A'),1000+i)
+     marker(pos,pinIcon(i?'finish':'start',null,shared),1000+i)
    }
  },[ready,from,to,via,route,view,request,expanded])
  // Redrawing fresh timetable objects updates the geometry and manual Fit bounds.

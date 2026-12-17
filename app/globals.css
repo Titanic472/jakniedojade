@@ -119,7 +119,7 @@ sup{font-size:.8rem}
 .leaf{position:absolute;inset:0;z-index:0;font:inherit;background:#e9e9e5}
 .mapbox .leaflet-container{font-family:Manrope,system-ui,sans-serif;background:#f0eee8;cursor:crosshair}
 .mapbox .leaflet-dragging .leaflet-grab{cursor:grabbing}
-.carto span,.lineTag,.endpoint,.changePin{display:flex;align-items:center;position:absolute;top:0;left:0;white-space:nowrap;transform:translate(-50%,-50%);pointer-events:none}
+.carto span,.lineTag,.changePin{display:flex;align-items:center;position:absolute;top:0;left:0;white-space:nowrap;transform:translate(-50%,-50%);pointer-events:none}
 .carto span{text-shadow:0 1px 2px #fff,0 -1px 2px #fff,1px 0 2px white,-1px 0 2px white;color:#626766;font-weight:700;letter-spacing:.01em}
 .carto .big{font-weight:800;color:#37393f;letter-spacing:-.025em}
 .carto .suburb{font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:#7a7c7b}
@@ -128,15 +128,9 @@ sup{font-size:.8rem}
 .carto .road{background:#fffefd;border-radius:4px;border:1px solid #d7cebb;padding:0 4px;font-weight:750;color:#766847}
 .lineTag{color:white;padding:5px 9px;border-radius:9px;font-size:.9rem;gap:5px;border:2px solid white;font-weight:800;box-shadow:0 2px 8px #1e213744;letter-spacing:-.02em}
 .routePin{pointer-events:none}
-.endpoint{width:40px;height:48px;transform:none;filter:drop-shadow(0 2px 3px #0005)}
-.endpoint svg{width:100%;height:100%}
-.endpoint b{font-family:Manrope,sans-serif;line-height:1;z-index:1;position:absolute;top:5px;left:6px;display:grid;place-items:center;color:#111;background:white;border-radius:50%;width:28px;height:28px;font-size:1rem;font-weight:800}
-.endpoint.finish b{background:var(--main)}
+.routePin .endpoint{display:block;width:40px;height:48px;filter:drop-shadow(0 2px 3px #0005)}
 .endpoint.shared{transform-origin:20px 46px;transform:rotate(-46deg)}
-.endpoint.shared.start b{transform:rotate(46deg)}
 .endpoint.shared.finish{transform:rotate(46deg)}
-.endpoint.shared.finish b{transform:rotate(-46deg)}
-
 .changePin{height:15px;width:15px;background:white;border:3.5px solid #17171f;border-radius:50%;box-shadow:0 1px 4px #0004}
 .veh span{display:grid;place-items:center;font-size:.8rem;font-weight:800;background:#fff;border:2px solid #00845e;box-shadow:0 2px 8px #0003;color:#005939;min-height:25px;border-radius:8px}
 .maptools,.maplayers,.mapctrl,.attr,.pick,.mapMsg{position:absolute;z-index:1}
@@ -439,7 +433,6 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
 .stop{align-items:baseline;line-height:1.55}
 .stop>span:last-child{overflow-wrap:anywhere}
 
-.endpoint.waypoint b{background:#d7cafe}
 .veh{display:grid;align-items:center}
 .veh span{padding-inline:3px}
 .leaf .leaflet-popup-content{margin:18px 22px 16px 16px}
