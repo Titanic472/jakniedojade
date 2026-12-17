@@ -8,7 +8,7 @@ Node 22.13+ lub 24, npm ci, npm run dev. Wydanie przygotowuje npm run build. W k
 
 ## Instalacja na urządzeniu
 
-Na stronie głównej pod wyszukiwarką wybierz **Zainstaluj JAKNIE**. Aplikacja otworzy instalator przeglądarki lub wyświetli instrukcję dla urządzenia. Na iPhonie i iPadzie w Safari wybierz **Udostępnij**, potem **Do ekranu głównego**. Jeśli urządzenie pokazuje opcję **Otwórz jako aplikację www**, włącz ją.
+Otwórz **Pomoc** pod ikoną znaku zapytania. Na dole wybierz **Zainstaluj JAKNIE**. Aplikacja otworzy instalator przeglądarki lub wyświetli instrukcję dla urządzenia. Na iPhonie i iPadzie w Safari wybierz **Udostępnij**, potem **Do ekranu głównego**. Jeśli urządzenie pokazuje opcję **Otwórz jako aplikację www**, włącz ją.
 
 Wydanie produkcyjne korzysta z HTTPS i zakresu od katalogu głównego. Podczas pierwszej wizyty połącz się z siecią. Po zapisaniu pakietu przez przeglądarkę planer może uruchomić się z lokalną mapą regionu i rozkładami w ich okresie obowiązywania. Wyszukiwanie adresów, dokładne trasy drogowe, zewnętrzne kafelki, aktualizacje i dane na żywo wymagają połączenia. Wyczyszczenie danych witryny może usunąć zapisany pakiet.
 

@@ -1,3 +1,7 @@
+# JAKNIE v12
+
+- Opcja instalacji i instrukcje są dostępne wyłącznie w Pomocy. Przeniesiono je tam z ekranu planera. Zamknięcie Pomocy zamyka też instrukcję.
+
 # JAKNIE v11
 
 - Dodano instalację JAKNIE na telefonie i komputerze, ikonę aplikacji oraz osobne okno planera.

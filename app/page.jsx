@@ -2,7 +2,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {TrainFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower,Database,Map as MapIcon,List,Trash2, Moon,Sun,Monitor,Plus,ArrowUp,ArrowDown,CircleCheck, LifeBuoy, ArrowLeft,PanelLeft,HelpCircle} from 'lucide-react'
 import CityMap from './Map'
-import {InstallButton,InstallGuide,OfflineNotice,usePwa} from './Pwa'
+import {InstallHelp,OfflineNotice,usePwa} from './Pwa'
 import {useSchedule,Board,Course} from './schedules'
 import {pointKey} from './points'
 import {makePage,addPage,addEarlier,updatePage} from './results'
@@ -418,7 +418,6 @@ export default function App(){
       {isMove&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>{o.openEnd?'Dodaj godzinę przyjazdu':'Na miejscu do '+at(o.end)}</button>}
       {isFast&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>Zdążę czy nie? {o.deadline?'Do '+at(o.end):'Podaj godzinę przyjazdu'}</button>}
       <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(autoTime.current?{...o,...clock()}:o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy&&street?'Sprawdzam dojścia · '+street:busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
-      {!res&&<InstallButton pwa={pwa}/>}
      </div>
      {error&&<div className="empty">{error}<button onClick={()=>location.reload()}>Odśwież</button></div>}
      {res&&<div ref={section} className="results">
@@ -453,7 +452,6 @@ export default function App(){
       pin={pin} pinSet={Pin} onPick={pick} request={request} focus={focus} locate={which=>locate(which)}/>
    {alt&&<div className="alternative shadow"><b>{alt.invalid?'Sprawdź zmieniony plan':'Zmiana czasu przejazdu'}</b><p>{alt.data.list[0]?'Nowa propozycja od '+alt.form.from.name+' · przyjazd '+at(alt.data.list[0].arr):'Nie znaleziono alternatyw.'}</p><button onClick={()=>{schedule.close();O(alt.form);R(alt.data);I(0);D(false);T(false);Alt(null);Expand(false)}}>Zobacz wyniki</button><button onClick={()=>Alt(null)}>Zamknij</button></div>}
   </div>
-  <InstallGuide pwa={pwa}/>
   {schedule.selection?.modal&&<Course schedule={schedule}/>}
   {msg&&<div role="status" className="toast">{msg}</div>}
   {modal==='theme'&&<Sheet title="Motyw" close={close}><div className="themeOptions">
@@ -475,7 +473,9 @@ export default function App(){
     {Object.entries({punctual:'Punktualnie',yellow:'Opóźnienie do 5 min',orange:'Powyżej 5 do 10 min',red:'Powyżej 10 do 20 min',maroon:'Powyżej 20 min',early:'Przed czasem',unknown:'Brak danych o opóźnieniu',inactive:'Poza wybraną trasą lub bez dopasowania'}).map(([tone,label])=><div key={tone}><span className="veh"><span data-tone={tone}>168</span></span>{label}</div>)}
    </div></details>
    <details><summary>Prywatność wyszukiwania</summary><p>Wpisany adres wysyłamy do usługi Photon. Żeby wyznaczyć drogę, przekazujemy współrzędne początku i końca odcinka do routing.openstreetmap.de.</p></details>
-   <button className="textbtn" onClick={()=>M('data')}>Sprawdź źródła danych</button></Sheet>}
+   <button className="textbtn" onClick={()=>M('data')}>Sprawdź źródła danych</button>
+   <InstallHelp pwa={pwa}/>
+  </Sheet>}
   {modal==='data'&&<Sheet title="Rozkłady i dane na żywo" close={close} footer={<button className="primary" disabled={!!update} onClick={()=>{U('rail');worker.current.postMessage({type:'refresh',force:true});worker.current.postMessage({type:'live',force:true})}}><RefreshCw size={18} className={update?'spin':''}/>{update?'Sprawdzam · '+sources[update]:'Sprawdź aktualizacje'}</button>}>
    <p>Przy otwarciu strony i co 4 godziny aktywności sprawdzamy, czy zmieniły się rozkłady. Zmienione pliki pobierają się automatycznie. Pełny zestaw to około 71 MB.</p>
    {stats.map(s=><div key={s.src} className="dbRow"><b>{sources[s.src]}</b><span>{day(s.first)} – {day(s.last)}</span><small>Pobrano {timeStamp(s.date)} · {s.stops} przystanków</small><small>{s.error?'Nie udało się sprawdzić nowej wersji. Używamy ostatniego poprawnego pliku.':s.checked?'Sprawdzono '+timeStamp(s.checked):'Oczekuje na sprawdzenie'}</small></div>)}

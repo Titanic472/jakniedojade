@@ -1,7 +1,6 @@
 'use client'
 import React,{useEffect,useRef,useState} from 'react'
 import {Download,Share,WifiOff,EllipsisVertical,LoaderCircle} from 'lucide-react'
-import {Sheet} from './ui'
 
 function device(){
  const ua=navigator.userAgent||''
@@ -13,11 +12,11 @@ function device(){
 
 export function usePwa(){
  const [visible,show]=useState(false),[busy,setBusy]=useState(false)
- const [guide,guideFor]=useState(''),[offline,setOffline]=useState(false)
+ const [offline,setOffline]=useState(false)
  const prompt=useRef(null)
  useEffect(()=>{
    const media=window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)')
-   const installed=()=>{prompt.current=null;show(false);guideFor('')}
+   const installed=()=>{prompt.current=null;show(false)}
    const display=()=>media.matches||navigator.standalone?installed():show(true)
    const connection=()=>setOffline(navigator.onLine===false)
    const before=event=>{event.preventDefault();prompt.current=event}
@@ -52,39 +51,46 @@ export function usePwa(){
        const result=await event.prompt()
        const choice=await event.userChoice||result
        if(choice?.outcome==='accepted')show(false)
-     }else guideFor(device())
+     }else return device()
    }catch(error){
-     if(error?.name!=='AbortError')guideFor(device())
+     if(error?.name!=='AbortError')return device()
    }finally{setBusy(false)}
  }
- return {visible,install,busy,offline,guide,close:()=>guideFor('')}
-}
-
-export function InstallButton({pwa}){
- if(!pwa.visible||pwa.offline)return null
- return <button className="installApp" onClick={pwa.install} disabled={pwa.busy}>
-  {pwa.busy?<LoaderCircle className="spin" size={17}/>:<Download size={17}/>}Zainstaluj JAKNIE
- </button>
+ return {visible,install,busy,offline}
 }
 
 export function OfflineNotice(){
  return <div className="offlineNotice" role="status"><WifiOff size={17}/>Bez sieci · dane na żywo mogą być nieaktualne</div>
 }
 
-export function InstallGuide({pwa}){
- if(!pwa.guide)return null
- return <Sheet title="Zainstaluj JAKNIE" close={pwa.close}>
-  <div className="installIntro"><img width="54" height="54" src="/icons/app-192.png" alt=""/><b>Otwieraj planer prosto z ikony.</b></div>
+// The instructions belong to this Help session and disappear with the sheet.
+export function InstallHelp({pwa}){
+ const [guide,setGuide]=useState('')
+ const section=useRef(null)
+ useEffect(()=>{
+   if(guide)section.current?.scrollIntoView?.({block:'nearest'})
+ },[guide])
+ if(!pwa.visible||pwa.offline)return null
+ async function choose(){
+   if(guide){setGuide('');return}
+   const platform=await pwa.install()
+   if(platform)setGuide(platform)
+ }
+ return <div ref={section}>
+  <button className="textbtn installApp" type="button" onClick={choose} disabled={pwa.busy} aria-expanded={!!guide}>
+   {pwa.busy?<LoaderCircle className="spin" size={17}/>:<Download size={17}/>}Zainstaluj JAKNIE
+  </button>
+  {guide&&<>
   <ol className="installSteps">
-   {pwa.guide==='ios'?<>
+   {guide==='ios'?<>
     <li>Otwórz tę stronę w <b>Safari</b>.</li>
     <li>Stuknij <Share size={17} aria-hidden="true"/> <b>Udostępnij</b>, a potem <b>Do ekranu głównego</b>.</li>
     <li>Jeśli widzisz przełącznik <b>Otwórz jako aplikację www</b>, włącz go. Stuknij <b>Dodaj</b>.</li>
-   </>:pwa.guide==='android'?<>
+   </>:guide==='android'?<>
     <li>Otwórz tę stronę w <b>Chrome</b>.</li>
     <li>W menu <EllipsisVertical size={18} aria-label="Więcej"/> wybierz <b>Dodaj do ekranu głównego</b> lub <b>Zainstaluj aplikację</b>.</li>
     <li>Potwierdź instalację JAKNIE.</li>
-   </>:pwa.guide==='mac'?<>
+   </>:guide==='mac'?<>
     <li>W Safari wybierz <b>Plik</b>, a następnie <b>Dodaj do Docka</b>.</li>
     <li>Potwierdź przyciskiem <b>Dodaj</b>.</li>
    </>:<>
@@ -94,5 +100,6 @@ export function InstallGuide({pwa}){
    </>}
   </ol>
   <p className="note">Jeśli nie widzisz tej opcji, sprawdź, czy JAKNIE jest już na urządzeniu, lub otwórz stronę poza trybem prywatnym.</p>
- </Sheet>
+  </>}
+ </div>
 }
