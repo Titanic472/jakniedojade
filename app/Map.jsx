@@ -2,13 +2,14 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {Bus,ChevronDown, Plus,Minus,LocateFixed,Scan,Layers,MapPin,Maximize2,Minimize2,ArrowLeft,X} from 'lucide-react'
 
-import {vehicleFields,lineName,selectedVehicles,stationTTL,vehicleKey} from '../public/vehicles.js'
+import {vehicleFields,lineName,selectedVehicles,stationTTL,vehicleKey,vehicleTone} from '../public/vehicles.js'
 import {mapPoint} from './points'
 const esc=s=>String(s??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[k])
 export const colors={train:'#6840ed',long:'#d43c79',bus:'#167be8',trolley:'#008777',tram:'#ed6141',walk:'#4c4a59',taxi:'#ac6404',car:'#2467db',scooter:'#0a8262',bike:'#0a8262'}
 
+const regionalBounds=[[53.9,17.4],[55.03,19.5]]
 function pinIcon(type,caption){
- return '<div class="endpoint '+type+'"><svg viewBox="0 0 40 48" aria-hidden="true"><path d="M20 46 13 36A18 18 0 1 1 27 36Z" fill="#191a20" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><b>'+caption+'</b></div>'
+ return '<div class="endpoint '+type+'"><svg width="40" height="48" viewBox="0 0 40 48" aria-hidden="true"><path d="M20 46 13 36A18 18 0 1 1 27 36Z" fill="#191a20" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><b>'+caption+'</b></div>'
 }
 
 let loading
@@ -81,8 +82,11 @@ function base(L,map,[tiles,places,refs]){
  labels();map.on('moveend zoomend resize',labels)
  return {grid,layer,labels}
 }
-export default function CityMap({route,from,to,via,positions,onScope,onPick,scope,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
+export default function CityMap({onVehicle,timetable=false,route,from,to,via,positions,onScope,onPick,scope,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
  const ref=useRef(), m=useRef(), callback=useRef(),[ready,readySet]=useState(false),[street,setStreet]=useState(false),[fault,setFault]=useState(false)
+ const vehicleClick=useRef()
+ vehicleClick.current=onVehicle
+ const remote=!!route?.course&&route.legs[0].stops.some(s=>!s.unmapped&&(s.external||s.lat<54.06||s.lat>54.83||s.lng<17.73||s.lng>19.05))
  const [tick,setTick]=useState(0)
  const hasRide=!!route?.legs.some(l=>l.op)
  const layer=scope==='route'&&!hasRide?'off':scope
@@ -100,7 +104,7 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
    if(request){
      pinSet(null)
      onPick(request,point)
-   }else if(view!=='detail')pinSet(point)
+   }else if(!timetable&&view!=='detail')pinSet(point)
  }
  callback.current=choosePoint
  useEffect(()=>{pinSet(null)},[request,view,from,to])
@@ -108,13 +112,13 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
   let dead=false, observer
   Promise.all([load(),fetch('/data/coast.bin').then(r=>new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json()).catch(()=>null)]).then(([L,geo])=>{
     if(dead)return
-    const map=L.map(ref.current,{zoomControl:false,attributionControl:false,zoomSnap:.25,zoomDelta:.75,minZoom:8,maxZoom:18,preferCanvas:true,maxBounds:[[53.9,17.4],[55.03,19.5]],maxBoundsViscosity:1}).setView([54.431,18.57],11.5)
+    const map=L.map(ref.current,{zoomControl:false,attributionControl:false,zoomSnap:.25,zoomDelta:.75,minZoom:8,maxZoom:18,preferCanvas:true,maxBounds:regionalBounds,maxBoundsViscosity:1}).setView([54.431,18.57],11.5)
     let bg=geo&&base(L,map,geo)
     const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19})
     let failed=false
     osm.on('tileerror',()=>{failed=true;map.removeLayer(osm);setStreet(false);setFault(true)})
     const check=()=>{
-      if(!failed&&(map.getZoom()>14||m.current.street||!bg))osm.addTo(map)
+      if(!failed&&(map.getZoom()>14||m.current.remote||m.current.street||!bg))osm.addTo(map)
       else map.removeLayer(osm)
     }
     m.current={map,L,bg,osm,route:L.layerGroup().addTo(map),vehicles:L.layerGroup().addTo(map),icons:new Map(),check}
@@ -128,9 +132,16 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
  },[])
  useEffect(()=>{
    if(!ready)return
-   const c=m.current;c.street=street;c.check()
-   if(c.bg){if(street)c.map.removeLayer(c.bg.layer);else c.bg.layer.addTo(c.map)}
- },[street,ready])
+   const c=m.current
+   if(!!c.remote!==remote){
+     c.remote=remote
+     if(remote)c.map.setMaxBounds(null)
+     c.map.setMinZoom(remote?3:8)
+     if(!remote)c.map.setMaxBounds(regionalBounds)
+   }
+   c.street=street;c.check()
+   if(c.bg){if(street||remote)c.map.removeLayer(c.bg.layer);else c.bg.layer.addTo(c.map)}
+ },[street,ready,remote])
  const fit=()=>{
    const c=m.current
    if(!c)return
@@ -142,7 +153,7 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
      map.fitBounds([[54.315,18.19],[54.635,18.72]],{padding:[16,16],animate:false})
      return
    }
-   map.fitBounds(c.bounds,{paddingTopLeft:[small?40:126,short?51:95],paddingBottomRight:[small?42:120,short?39:90],maxZoom:from&&to?14:12,animate:false})
+   map.fitBounds(c.bounds,{paddingTopLeft:[small?34:88,short?64:104],paddingBottomRight:[small?35:85,short?28:65],maxZoom:from&&to?14:12,animate:false})
  }
  useEffect(()=>{
    if(!ready)return
@@ -150,10 +161,12 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
    const points=[from,to].filter(Boolean).map(p=>[p.lat,p.lng]),tags=[]
    const legs=route?.legs||[]
    function marker(pos,html,top=0){
-     return L.marker(pos,{keyboard:false,interactive:false,zIndexOffset:top,icon:L.divIcon({className:'custom',iconSize:[0,0],html})}).addTo(g)
+     const isPin=top>=900
+     return L.marker(pos,{keyboard:false,interactive:false,zIndexOffset:top,icon:L.divIcon({className:isPin?'routePin':'custom',iconSize:isPin?[40,48]:[0,0],iconAnchor:isPin?[20,47]:[0,0],html})}).addTo(g)
    }
    for(const wide of [true,false])legs.forEach((l,i)=>{
     const path=l.path
+    if(!path.length)return
     const walk=l.kind==='walk'
     const line=L.polyline(path,{weight:wide?(walk?7:10):walk?4:6,color:wide?'white':colors[l.kind],opacity:wide?.94:1,dashArray:walk?'1,8':undefined,lineCap:'round',lineJoin:'round',interactive:!wide}).addTo(g)
     if(!wide){
@@ -161,9 +174,9 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
      if(walk)line.bindTooltip(l.estimate?'Dojście szacunkowe · linia prosta':'Pieszo')
      if(!walk){
       const label=lineName(l.op,l.line,l.num)
-      if(label)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,kind:l.kind})
+      if(label&&path.length>1)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,kind:l.kind})
       if(l.stops)for(let k=1;k<l.stops.length-1;k++){
-       const s=l.stops[k];if(s.skip)continue
+       const s=l.stops[k];if(s.skip||s.unmapped)continue
        L.circleMarker([s.lat,s.lng],{radius:3.1,fillColor:'white',fillOpacity:1,color:colors[l.kind],weight:2}).bindTooltip(esc(s.name)).addTo(g)
       }
       if(i)marker(path[0],'<i class="changePin"></i>',100)
@@ -179,7 +192,7 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
    }
    m.current.bounds=points.length?L.latLngBounds(points):null
    if(!points.length)return
-   const placed=points.slice(0,2).map(p=>map.latLngToContainerPoint(p))
+   const placed=[from,to,...(via||[]).map(v=>v.point)].filter(Boolean).map(p=>map.latLngToContainerPoint([p.lat,p.lng]))
    for(const {pos,text,kind} of tags){
      const p=map.latLngToContainerPoint(pos)
      if(placed.some(q=>p.distanceTo(q)<58))continue
@@ -190,11 +203,14 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
    for(const [i,p] of [from,to].entries()){
      if(!p)continue
      const pos=[p.lat,p.lng]
-     marker(pos,pinIcon(i?'finish':'start',i?'B':'A'),1000+i)
+     const shared=from&&to&&from.lat===to.lat&&from.lng===to.lng
+     const type=(i?'finish':'start')+(shared?' shared':'')
+     marker(pos,pinIcon(type,i?'B':'A'),1000+i)
    }
  },[ready,from,to,via,route,view,request,expanded])
  // Redrawing fresh timetable objects updates the geometry and manual Fit bounds.
  // Camera changes depend only on user navigation and the chosen trip points.
+ const selectedCourse=route?.course?route.uid:null
  const pointsKey=[from,...(via||[]).map(v=>v.point),to].map(p=>p?[p.lat,p.lng].join(','):'').join('|')
  useEffect(()=>{
    if(!ready)return
@@ -214,7 +230,7 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
      }
    })
    return()=>cancelAnimationFrame(frame)
- },[ready,view,request,expanded,pointsKey])
+ },[ready,view,request,expanded,pointsKey,selectedCourse])
  useEffect(()=>{
    if(!ready||!focus)return
    m.current.map.setView([focus.lat,focus.lng],15)
@@ -226,12 +242,18 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
    if(!request)for(const v of visible){
     const key=vehicleKey(v),previous=icons.get(key)
     keep.add(key)
-    const fields=vehicleFields(v)
+    const fields=vehicleFields(v),tone=vehicleTone(v,route)
     const html='<dl class="vehicleInfo">'+fields.map(([name,value])=>'<dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd>').join('')+'</dl>'
     const stationTime=v.station&&new Date(v.time*1000).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Warsaw'})
     const label=[v.station&&'Ostatnia stacja '+v.station+' '+stationTime,v.line?'Linia '+v.line:'Pojazd',v.head,v.number].filter(Boolean).join(' · ')
     if(previous&&previous.label===label){
       const marker=previous.marker
+      previous.vehicle=v
+      if(previous.tone!==tone){
+        const el=marker.getElement?.()?.firstElementChild
+        if(el)el.dataset.tone=tone
+        previous.tone=tone
+      }
       if(previous.lat!==v.lat||previous.lng!==v.lng){
         marker.setLatLng([v.lat,v.lng])
         previous.lat=v.lat;previous.lng=v.lng
@@ -244,18 +266,20 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
     }
     if(previous)g.removeLayer(previous.marker)
     const marker=L.marker([v.lat,v.lng],{title:label,alt:label,zIndexOffset:1400,riseOnHover:true,bubblingMouseEvents:false,
-     icon:L.divIcon({className:v.station?'veh stationReport':'veh',iconSize:[v.station?146:Math.max(40,(v.line?.length||0)*10+12),40],html:'<span>'+(v.station?'<small>Ostatnia stacja · '+esc(stationTime)+'</small>':'')+esc(v.line||'•')+'</span>'})})
+     icon:L.divIcon({className:v.station?'veh stationReport':'veh',iconSize:[v.station?146:Math.max(40,(v.line?.length||0)*10+12),40],html:'<span data-tone="'+tone+'">'+(v.station?'<small>Ostatnia stacja · '+esc(stationTime)+'</small>':'')+esc(v.line||'•')+'</span>'})})
      .bindPopup(html,{maxWidth:284,minWidth:204,autoPanPaddingTopLeft:[14,72],autoPanPaddingBottomRight:[12,28]}).addTo(g)
     // Only the explicit click opening a popup may bring it into view.
     marker.on('popupopen',e=>{e.popup.options.autoPan=false})
     marker.on('popupclose',e=>{e.popup.options.autoPan=true})
-    icons.set(key,{marker,label,html,lat:v.lat,lng:v.lng})
+    const item={marker,label,html,tone,vehicle:v,lat:v.lat,lng:v.lng}
+    marker.on('click',()=>vehicleClick.current?.(item.vehicle))
+    icons.set(key,item)
    }
    for(const [key,item] of icons)if(!keep.has(key)){
      g.removeLayer(item.marker)
      icons.delete(key)
    }
- },[ready,visible,request])
+ },[ready,visible,request,route])
  useEffect(()=>{
    if(!ready||!pin)return
    const {map,L}=m.current
@@ -263,7 +287,7 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
    return ()=>p.remove()
  },[pin,ready])
  return <div className={'mapbox '+(request?'isPicking ':'')+(pin?'hasPin ':'')+(expanded?'expanded':'')}>
-  {view==='detail'&&<button className="mapBack shadow" onClick={onBack}><ArrowLeft size={19}/>Trasy</button>}
+  {view==='detail'&&<button className="mapBack shadow" onClick={onBack}><ArrowLeft size={19}/>{timetable?'Wróć':'Trasy'}</button>}
   {!request&&<button className="expandMap shadow square" aria-label={expanded?'Zwiń mapę':'Powiększ mapę'} onClick={onExpand}>{expanded?<Minimize2 size={20}/>:<Maximize2 size={20}/>}</button>}
   <div className="leaf" ref={ref} aria-label="Mapa trasy. Wybierz na niej punkt początkowy lub końcowy."/>
   {!request&&<div className="maptools">
@@ -280,7 +304,7 @@ export default function CityMap({route,from,to,via,positions,onScope,onPick,scop
   <div className="maplayers"><button title="Zmień mapę" aria-label="Zmień mapę" aria-pressed={street} className={'shadow square '+(street?'dark':'')} onClick={()=>setStreet(!street)}><Layers size={21}/></button></div>
   <div className="mapctrl">
    <button title="Pokaż całą trasę" aria-label="Pokaż całą trasę" className="shadow square" onClick={fit}><Scan size={21}/></button>
-   <button title="Moja lokalizacja" aria-label="Moja lokalizacja" className="shadow square" onClick={()=>locate(request||'from')}><LocateFixed size={21}/></button>
+   {!timetable&&<button title="Moja lokalizacja" aria-label="Moja lokalizacja" className="shadow square" onClick={()=>locate(request||'from')}><LocateFixed size={21}/></button>}
    <div className="zoom shadow"><button className="square" title="Przybliż" aria-label="Przybliż" onClick={()=>m.current?.map.zoomIn()}><Plus size={22}/></button><button className="square" title="Oddal" aria-label="Oddal" onClick={()=>m.current?.map.zoomOut()}><Minus size={22}/></button></div>
   </div>
   {fault&&<div className="mapMsg">Mapa uliczna niedostępna. Widok regionalny.</div>}

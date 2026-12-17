@@ -127,3 +127,17 @@ export function vehicleFields(v){
    [v.station?'Czas pomiaru':'Aktualizacja',v.time?new Date(v.time*1000).toLocaleTimeString('pl-PL',{timeZone:'Europe/Warsaw'}):null],
  ].filter(([,v])=>v!=null&&v!=='')
 }
+
+// An unmatched vehicle is never presented as punctual. With all vehicles
+// visible, mute those outside the selected journey while keeping them clickable.
+export function vehicleTone(v,route){
+ if(!v.trip||!v.serviceDate||v.cancelled)return 'inactive'
+ if(route?.legs.some(l=>l.op)&&!route.legs.some(l=>l.op&&l.trip===v.trip&&l.from.src===v.src&&l.serviceDate===v.serviceDate))return 'inactive'
+ if(!Number.isFinite(v.delay))return 'unknown'
+ if(v.delay<0)return 'early'
+ if(v.delay===0)return 'punctual'
+ if(v.delay<=300)return 'yellow'
+ if(v.delay<=600)return 'orange'
+ if(v.delay<=1200)return 'red'
+ return 'maroon'
+}

@@ -153,7 +153,7 @@ function Verdict({r,o}){
 }
 function formatted(t,seconds){
  const d=Math.floor(t/86400),s=(t%60+60)%60
- return at(t)+(seconds&&s?':'+ft(s):'')+(d?' '+(d>0?'+':'')+d:'')
+ return at(t)+(seconds==='always'||seconds&&s?':'+ft(s):'')+(d?' '+(d>0?'+':'')+d:'')
 }
 export function EventTime({value,plan,live,seconds=false}){
  if(!live||plan==null)return <time>{formatted(value,seconds)}</time>
@@ -164,12 +164,12 @@ export function EventTime({value,plan,live,seconds=false}){
    <time title="Według danych na żywo">{formatted(value,precise)}</time>
  </span>
 }
-function Hours({r}){
+function Hours({r,precise=false}){
  const first=r.legs[0],last=r.legs.at(-1)
  return <span className="times">
-  <EventTime value={r.dt} plan={first?.from.planDep} live={first?.op&&first.from.depLive}/>
+  <EventTime seconds={precise&&first?.secondsShown?'always':false} value={r.dt} plan={first?.from.planDep} live={first?.op&&first.from.depLive}/>
   <span className="dash">–</span>
-  <EventTime value={r.arr} plan={last?.to.planArr} live={last?.op&&last.to.arrLive}/>
+  <EventTime seconds={precise&&last?.secondsShown?'always':false} value={r.arr} plan={last?.to.planArr} live={last?.op&&last.to.arrLive}/>
  </span>
 }
 export function Result({r,o,selected,open}){
@@ -188,26 +188,27 @@ export function Result({r,o,selected,open}){
 function Platform({l,s,intermediate=false}){
  if(!['train','long'].includes(l.kind))return null
  const text=[s.platform&&'Peron '+s.platform,s.track&&(s.platform?'tor ':'Tor ')+s.track].filter(Boolean).join(' · ')
- if(intermediate&&!text)return null
+ if(intermediate)return text?<span className="stationTrack"> · {text}</span>:null
  return <span className="platform">{text||'Brak numeru peronu w rozkładzie'}</span>
 }
 function StopEvent({arrival=false,...time}){
  const title=arrival?'Przyjazd':'Odjazd'
- return <span className="stopEvent"><span role="img" aria-label={title} title={title}>{arrival?'↓':'↑'}</span> <EventTime {...time} seconds/></span>
+ return <span className="stopEvent"><span role="img" aria-label={title} title={title}>{arrival?'↓':'↑'}</span> <EventTime {...time}/></span>
 }
-export function StopTimes({arr,dep,planArr,planDep,arrLive,depLive}){
+export function StopTimes({arr,dep,planArr,planDep,arrLive,depLive,secondsShown}){
+ const seconds=secondsShown?'always':true
  if(dep==null||arr===dep&&(!arrLive&&!depLive||planArr===planDep)){
-   return <EventTime value={arr} plan={planArr} live={arrLive||depLive} seconds/>
+   return <EventTime value={arr} plan={planArr} live={arrLive||depLive} seconds={seconds}/>
  }
  return <span className="stopTimes">
-   <StopEvent arrival value={arr} plan={planArr} live={arrLive}/>
-   <StopEvent value={dep} plan={planDep} live={depLive}/>
+   <StopEvent arrival value={arr} plan={planArr} live={arrLive} seconds={seconds}/>
+   <StopEvent value={dep} plan={planDep} live={depLive} seconds={seconds}/>
  </span>
 }
-export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
+export function Itinerary({r,o,track,setTrack,onFocus,save,fav,onCourse}){
  const requested=r.requested??o.start
  return <>
-  <div className="between"><Hours r={r}/><b>{dur(r.arr-r.dt)}</b></div>
+  <div className="between"><Hours r={r} precise/><b>{dur(r.arr-r.dt)}</b></div>
   <div className="meta wide">{km(r.km)} · {count(r.changes)} · {r.live?'Częściowo na żywo':'Według rozkładu'}</div>
   {r.dt>requested&&<p className="note">Łącznie z czekaniem od {at(requested)} · {dur(r.total)}</p>}<div className="stats"><div>W ruchu<b>{dur(r.moving)}</b></div><div>Oczekiwanie<b>{dur(r.wait)}</b></div><div>Pieszo<b>{dur(r.walk)}</b></div></div>
   {r.viaStops?.map(({point,arr,dep,stay,...times},i)=><div className="viaNote" key={i}><b>{i+1}. {point.name}</b><span><StopTimes arr={arr} dep={dep} {...times}/>{stay?' · pobyt '+dur(stay):''}</span></div>)}
@@ -222,15 +223,15 @@ export function Itinerary({r,o,track,setTrack,onFocus,save,fav}){
     {stay>0&&<div className="wait"><Clock3 size={15}/>Pobyt · {dur(stay)}</div>}
     {wait>0&&<div className="wait"><Clock3 size={15}/>{i?'Na przesiadkę':'Do odjazdu'} · {dur(wait)}{l.spare!=null&&l.op&&r.legs.slice(0,i).some(p=>p.op)&&<span className={l.spare<120?'warn':''}>Zapas {Math.floor(l.spare/60)} min</span>}</div>}
     <div className="leg" style={{'--c':colors[l.kind]}}>
-     <div className="place"><b><EventTime value={l.dt} plan={l.from.planDep} live={l.op&&l.from.depLive}/></b><button onClick={()=>onFocus(l.from)}>{l.from.name}</button></div>
+     <div className="place"><b><EventTime seconds={l.secondsShown?'always':false} value={l.dt} plan={l.from.planDep} live={l.op&&l.from.depLive}/></b><button onClick={()=>onFocus(l.from)}>{l.from.name}</button></div>
      <Platform l={l} s={l.from}/>
-     <div className="legContent"><div className="badgeRow"><Badge l={l}/><strong>{dur(l.arr-l.dt)}</strong></div>
+     <div className="legContent"><div className="badgeRow">{l.op&&l.trip?<button className="courseLink" aria-label={'Pokaż cały kurs '+lineName(l.op,l.line,l.num)} onClick={()=>onCourse?.(l)}><Badge l={l}/><ChevronRight size={16}/></button>:<Badge l={l}/>}<strong>{dur(l.arr-l.dt)}</strong></div>
      {l.op?<><div>{operators[l.op]} {l.num?'· '+l.num:''}</div><div>Kierunek {l.head}</div>{l.op==='PKS'&&<small>Wybrane przystanki odcinka Gdańsk – Kolbudy. Potwierdź kurs w PKS.</small>}
      {l.mean!=null&&<small>Średnie opóźnienie z lokalnych pomiarów {Math.round(l.mean/60)} min</small>}
      {l.from.request&&<small>Przystanek na żądanie</small>}
-     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><StopTimes {...s}/><span>{s.name}{s.skip?' · pominięty':''}<Platform l={l} s={s} intermediate/></span></div>)}</details>}</>:<small>{Math.round(l.metres)} m{l.estimate?' · dojście szacunkowe, linia prosta':l.kind==='walk'||l.kind==='bike'?'':' · czas szacunkowy'}</small>}
+     {l.stops.length>2&&<details><summary>Przystanki pośrednie ({l.stops.length-2})</summary>{l.stops.slice(1,-1).map((s,j)=><div className="stop" key={j}><StopTimes {...s} secondsShown={l.secondsShown}/><span>{s.name}{s.skip?' · pominięty':''}<Platform l={l} s={s} intermediate/></span></div>)}</details>}</>:<small>{Math.round(l.metres)} m{l.estimate?' · dojście szacunkowe, linia prosta':l.kind==='walk'||l.kind==='bike'?'':' · czas szacunkowy'}</small>}
      </div>
-     <div className="place"><b><EventTime value={l.arr} plan={l.to.planArr} live={l.op&&l.to.arrLive}/></b><button onClick={()=>onFocus(l.to)}>{l.to.name}</button></div>
+     <div className="place"><b><EventTime seconds={l.secondsShown?'always':false} value={l.arr} plan={l.to.planArr} live={l.op&&l.to.arrLive}/></b><button onClick={()=>onFocus(l.to)}>{l.to.name}</button></div>
      <Platform l={l} s={l.to}/>
     </div>
    </div>

@@ -127,10 +127,15 @@ sup{font-size:.8rem}
 .carto .city,.carto .town{font-weight:780;color:#474b51}
 .carto .road{background:#fffefd;border-radius:4px;border:1px solid #d7cebb;padding:0 4px;font-weight:750;color:#766847}
 .lineTag{color:white;padding:5px 9px;border-radius:9px;font-size:.9rem;gap:5px;border:2px solid white;font-weight:800;box-shadow:0 2px 8px #1e213744;letter-spacing:-.02em}
-.endpoint{width:40px;height:48px;transform:translate(-50%,-100%);filter:drop-shadow(0 2px 3px #0005)}
+.routePin{pointer-events:none}
+.endpoint{width:40px;height:48px;transform:none;filter:drop-shadow(0 2px 3px #0005)}
 .endpoint svg{width:100%;height:100%}
-.endpoint b{position:absolute;top:5px;left:6px;display:grid;place-items:center;color:#111;background:white;border-radius:50%;width:28px;height:28px;font-size:1rem;font-weight:800}
+.endpoint b{font-family:Manrope,sans-serif;line-height:1;z-index:1;position:absolute;top:5px;left:6px;display:grid;place-items:center;color:#111;background:white;border-radius:50%;width:28px;height:28px;font-size:1rem;font-weight:800}
 .endpoint.finish b{background:var(--main)}
+.endpoint.shared{transform-origin:20px 46px;transform:rotate(-46deg)}
+.endpoint.shared.start b{transform:rotate(46deg)}
+.endpoint.shared.finish{transform:rotate(46deg)}
+.endpoint.shared.finish b{transform:rotate(-46deg)}
 
 .changePin{height:15px;width:15px;background:white;border:3.5px solid #17171f;border-radius:50%;box-shadow:0 1px 4px #0004}
 .veh span{display:grid;place-items:center;font-size:.8rem;font-weight:800;background:#fff;border:2px solid #00845e;box-shadow:0 2px 8px #0003;color:#005939;min-height:25px;border-radius:8px}
@@ -514,12 +519,102 @@ summary{font-size:.88rem;color:#5a5a66;font-weight:700}
 .later.earlier small{font-size:.84rem;font-weight:650;color:var(--dim);font-variant-numeric:tabular-nums}
 .later.earlier>span{padding-top:8px}
 .platform{display:block}
-.stop .platform{display:table;margin:4px 0 2px;padding:2px 6px;font-size:.81rem}
+.stationTrack{font:inherit;color:inherit}
 .stopTimes{display:inline-flex;flex-wrap:wrap;gap:3px 11px;align-items:flex-end}
 .stopEvent{display:inline-flex;align-items:flex-end;gap:4px;line-height:1.55}
-.stopEvent [role=img]{font-family:system-ui,sans-serif;font-weight:700;color:var(--dim)}
+.stopEvent [role=img]{font-weight:700;color:var(--dim)}
 .stopEvent .eventTime{line-height:1.55}
 .stop{align-items:flex-start;flex-wrap:wrap;row-gap:1px}
 .stop>span:last-child{flex:1 1 98px}
 
 :root[data-theme=dark] .liveToggle.on svg:first-child{color:#62e8aa}
+
+/* Boards and courses */
+nav .timeNav{white-space:nowrap}
+nav .data{position:relative}
+nav .data b{position:absolute;top:-9px;right:-12px;font-size:.68rem}
+.courseLink{padding:4px 5px 4px 0;gap:3px;min-height:40px;border-radius:9px;color:var(--dim)}
+.courseLink:hover{background:var(--soft)}
+.courseLink .badge{font-size:.92rem;padding:6px 9px}
+.boardPanel{padding:18px var(--pad) 42px;max-width:580px;margin:auto}
+.boardHeading{justify-content:flex-start;gap:9px;margin-bottom:16px}
+.boardHeading h2{font-size:1.43rem;letter-spacing:-.05em}
+.boardHeading .circle{width:42px;height:42px;background:var(--soft);border-radius:14px}
+.boardTabs{display:grid;grid-template-columns:1fr 1.4fr 1.1fr;background:var(--soft);padding:4px;border-radius:14px;gap:4px}
+.boardTabs button{min-height:41px;border-radius:11px;font-size:.9rem}
+.boardTabs [aria-pressed=true],:root[data-theme=dark] .boardTabs [aria-pressed=true]{background:var(--main);color:#16171a}
+.boardDate,.boardFilter{display:flex;align-items:center;gap:10px;margin:14px 0}
+.boardDate label,.boardFilter label,.boardSearch{display:flex;align-items:center;gap:9px;min-height:46px;padding:0 12px;border:1px solid var(--line);border-radius:12px;min-width:0}
+.boardDate label,.boardSearch{flex:1}
+.boardDate input,.boardSearch input,.boardFilter input{border:0;min-width:0;padding:10px 0;flex:1;width:100%;outline:0;font-size:1rem}
+.boardSearch input::placeholder{font-size:.9rem;font-weight:550}
+:root[data-theme] :is(.boardDate,.boardFilter,.boardSearch) input{background:transparent}
+.boardSearch svg,.boardDate svg,.boardFilter svg,.boardChoice>svg,.departure>svg{color:var(--dim)}
+.boardSearch button{width:32px;height:38px}
+.boardDate label:focus-within,.boardSearch:focus-within,.boardFilter label:focus-within{box-shadow:0 0 0 2px var(--violet)}
+.boardDate button,.boardCount button{font-size:.86rem;background:var(--soft);min-height:42px;border-radius:12px;padding:0 12px}
+.boardFilter label{flex:0 0 119px;padding-inline:9px;gap:4px}
+.boardCount{min-height:39px;font-size:.88rem;color:var(--dim);font-weight:680}
+.boardCount button{min-height:36px;color:var(--ink)}
+.boardPicked,.boardChoice,.departure{display:flex;gap:13px;width:100%;justify-content:start;padding:14px 4px;border-bottom:1px solid var(--line);text-align:left;overflow-wrap:anywhere}
+.boardPicked{border:0;background:var(--soft);border-radius:13px;padding:13px}
+.boardPicked span:first-of-type,.boardChoice>span:not(.badge),.departureInfo{display:grid;gap:3px;flex:1;min-width:0}
+.boardPicked>span:last-child{font-size:.82rem;color:var(--dim)}
+.boardChoice{min-height:60px}
+.boardChoice .badge{min-width:60px;justify-content:center}
+.boardChoice small{font-weight:620;font-size:.87rem}
+.boardChoice:hover,.departure:hover{background:var(--soft)}
+.departureInfo{font-size:.94rem;gap:6px;line-height:1.46}
+.departure>time,.departure>.eventTime{font-weight:800;min-width:72px;font-size:1rem;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.departure small{font-size:.82rem}
+.scheduleHint,.sheetContent .scheduleHint{display:flex;align-items:center;gap:8px;line-height:1.45;color:var(--dim);margin:18px auto;padding:16px;border-radius:12px;background:var(--soft);font-size:.91rem}
+.courseTitle{gap:9px;margin-bottom:12px}
+.courseTitle .badge{font-size:.96rem;padding:7px 10px}
+.courseTitle b{font-size:.92rem}
+.coursePanel .courseName,.sheetContent h3.courseName:not(:first-child){font-size:1.13rem;line-height:1.38;border:0;padding:0;margin:0 0 5px}
+.courseList{list-style:none;padding:0;margin:17px 0 0}
+.courseList li{border-radius:12px;position:relative;display:grid;grid-template-columns:minmax(80px,auto) 1fr;align-items:center;gap:14px;min-height:57px;padding:10px 10px 10px 29px;font-size:.9rem;line-height:1.48}
+.courseList li:before,.courseList li:after{content:'';position:absolute;left:12px;top:0;bottom:0;width:2px;background:var(--line)}
+.courseList li:after{top:50%;bottom:auto;left:8px;transform:translateY(-50%);border-radius:50%;background:var(--bg,#fff);border:2px solid var(--dim);box-sizing:border-box;width:10px;height:10px}
+.courseList li:first-child:before{top:50%}
+.courseList li:last-child:before{bottom:50%}
+.courseList li:is(:first-child,:last-child,.courseMatch):after{background:var(--main);border-color:#191a20;left:7px;width:12px;height:12px}
+.courseList li.courseMatch{background:var(--soft)}
+.courseList li.skipped{color:var(--dim);text-decoration:line-through}
+.courseList li>div{font-weight:650;overflow-wrap:anywhere}
+.courseList li>div small{display:block;color:var(--violet);font-weight:740;margin-top:3px}
+.courseList button{text-align:left;min-height:35px;font-weight:inherit}
+.courseList time{font-weight:760;font-variant-numeric:tabular-nums;white-space:nowrap}
+.courseList .stopTimes{display:grid;row-gap:0;font-size:.875rem}
+.courseList .eventTime{font-variant-numeric:tabular-nums}
+@media(min-width:801px) and (max-width:1120px){header .region{display:none}}
+@media(max-width:800px){
+ .boardPanel{padding:12px var(--pad) 44px}
+ .coursePanel .boardHeading{display:none}
+ .coursePanel{padding-top:20px}
+ .timeNav{position:relative}
+ nav .data b{top:0;right:-1px;margin:0}
+}
+@media(max-width:408px){
+ header .brand span{display:none}
+ header nav{flex:1;justify-content:flex-end;gap:1px}
+ header nav button{width:clamp(34px,11vw,42px)}
+ header nav .help{margin-left:0}
+ .boardFilter{gap:6px}
+ .boardFilter label{flex-basis:108px;padding-inline:7px}
+ .courseList li{gap:9px;padding-right:3px;font-size:.865rem}
+ .boardChoice,.departure{gap:9px}
+}
+/* Marker colors are applied to the live Leaflet element when a delay changes. */
+:root :is(.mapbox,.toneKey) .veh [data-tone=yellow]{background:#ffe375;border-color:#94650a;color:#392900}
+:root :is(.mapbox,.toneKey) .veh [data-tone=orange]{background:#ffab55;border-color:#a34a08;color:#391b00}
+:root :is(.mapbox,.toneKey) .veh [data-tone=red]{background:#cb2435;border-color:#881327;color:white}
+:root :is(.mapbox,.toneKey) .veh [data-tone=maroon]{background:#711f1c;border-color:#400f0c;color:white}
+:root :is(.mapbox,.toneKey) .veh [data-tone=inactive]{background:#e2e4e9;border-color:#818592;color:#434650}
+:root :is(.mapbox,.toneKey) .veh [data-tone=unknown]{background:#fff;border-color:#56517f;color:#3d395e}
+:root :is(.mapbox,.toneKey) .veh [data-tone=early]{background:#dcecff;border-color:#2261a7;color:#103d71}
+.veh span{transition:background .3s,color .3s,border-color .3s}
+
+.toneKey{display:grid;gap:8px;margin:12px 0}
+.toneKey>div{display:flex;align-items:center;gap:12px;font-size:.88rem}
+.toneKey .veh{flex:0 0 42px}

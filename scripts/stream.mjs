@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 const ready=Promise.withResolvers(),messages=[]
-let done
+let done,reply
 globalThis.onmessage=null
 globalThis.fetch=async url=>{
  if(url.startsWith('/data/'))return new Response(readFileSync('public'+url))
@@ -9,6 +9,7 @@ globalThis.fetch=async url=>{
 }
 globalThis.postMessage=data=>{
  const msg=structuredClone(data)
+ if(msg.type==='schedule')reply=msg
  if(msg.type==='ready')ready.resolve(msg)
  if(msg.type==='first'||msg.type==='results')messages.push(msg)
  if(msg.type==='results')done.resolve(msg)
@@ -16,6 +17,23 @@ globalThis.postMessage=data=>{
 }
 await import('../public/planner.js')
 const {stops}=await ready.promise
+function schedule(request){
+ const id=91
+ reply=null
+ onmessage({data:{id,type:'schedule',request}})
+ assert.equal(reply.id,id)
+ assert(!reply.error)
+ return reply.result
+}
+const catalog=schedule({kind:'catalogue'})
+const line=catalog.line.find(l=>l.title==='SKM RE3')
+const [dep]=schedule({kind:'departures',type:'line',id:line.id,date:'20261217'})
+const train=schedule({kind:'course',src:dep.src,trip:dep.trip,serviceDate:dep.serviceDate})
+assert.equal(train.from.name,dep.origin)
+assert.equal(train.to.name,dep.destination)
+assert.equal(train.secondsShown,dep.secondsShown)
+assert(train.stops.length>2)
+console.log('PASS worker timetable lookup, departures and full SKM course')
 const stop=name=>stops.find(s=>s.name===name)
 const base={mode:'fast',profile:'extreme',date:'20261215',start:28800,maxTime:0,walk:0,changes:5,minChanges:0,minTime:0,off:[],personal:[],via:[],from:stop('Wejherowo'),to:stop('Gdańsk Główny')}
 async function plan(id,opts,preview){

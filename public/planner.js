@@ -1,3 +1,4 @@
+import {catalogue,departures,fullCourse} from './timetable.js'
 import {planWindow} from './paging.js'
 import {vehicleInfo,railObservations} from './vehicles.js'
 import {roadKey,roadLeg,streetPlan} from './mobility.js'
@@ -43,8 +44,8 @@ async function init(){
   let db=await inflate(await r.blob())
   try{
    const stored=await cache(k)
-   if(stored?.date>=db.date)db=stored
-   db.checked=await cache(k+'_checked')||0
+   if(stored?.date>=db.date&&(!db.extra||stored.extra))db=stored
+   db.checked=k==='rail'&&!stored?.extra?0:await cache(k+'_checked')||0
   }catch{}
   feeds[k]=db
  }))
@@ -162,6 +163,14 @@ async function geometry(from,to,kind){
  if(!data?.path?.length||!(data.metres>0)){memo.delete(key);return null}
  return data
 }
+function activeUpdates(){
+ const activeRT={}
+ for(const [src,k] of [['rail','trains'],['ZTM','gd'],['ZKM','ga']]){
+   const st=statuses[k]
+   if(st?.fresh&&Date.now()/1000-st.time<240)activeRT[src]=live[src]
+ }
+ return activeRT
+}
 async function plan({id,o,preview}){
  latest=id
  const resolve=p=>net.stops.find(s=>s.key===p.key&&s.src===p.src)||{...p,src:'point',id:undefined}
@@ -196,11 +205,7 @@ async function plan({id,o,preview}){
  }
  Object.assign(o,o.roadParts[0])
  if(id!==latest)return
- const activeRT={}
- for(const [src,k] of [['rail','trains'],['ZTM','gd'],['ZKM','ga']]){
-   const st=statuses[k]
-   if(st?.fresh&&Date.now()/1000-st.time<240)activeRT[src]=live[src]
- }
+ const activeRT=activeUpdates()
  const means={}
  for(const [key,h] of Object.entries(history)){
    if(h.length>=3)means[key]=Math.round(h.reduce((n,a)=>n+a[1],0)/h.length)
@@ -232,6 +237,14 @@ async function plan({id,o,preview}){
  emit('results',{id,...result,roadFailed})
 }
 onmessage=({data})=>{
+ if(data.type==='schedule'&&net){
+   const {id,request:q}=data
+   try{
+     const result=q.kind==='catalogue'?catalogue(net):q.kind==='course'?
+       fullCourse(net,q,activeUpdates()):departures(net,q,activeUpdates())
+     emit('schedule',{id,result})
+   }catch{emit('schedule',{id,error:true})}
+ }
  if(data.type==='plan'&&net)plan(data).catch(e=>emit('failed',{id:data.id,error:String(e)}))
  if(data.type==='refresh')refresh(data.force)
  if(data.type==='live')realtime(data.force)

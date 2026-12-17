@@ -1,3 +1,11 @@
+# JAKNIE v9
+
+- Rozkłady jazdy można przeglądać po linii, przystanku oraz numerze lub nazwie pociągu. Wybierz dzień i zawęź wyniki godziną lub kierunkiem.
+- Kliknięcie linii w podróży otwiera okno z całym kursem. Kliknięcie odjazdu lub dopasowanego pojazdu pokazuje przebieg na mapie.
+- Czas planowy i aktualizacje mają wspólną dokładność w obrębie kursu. Strzałki dziedziczą Manrope. Perony i tory na stacjach pośrednich są zwykłym tekstem.
+- Mapa wyświetla pinezki A, B i numery punktów pośrednich. Kolory pojazdów sygnalizują opóźnienie. Legendę dodano do pomocy.
+- Rozkłady pociągów zatrzymujących się w regionie zawierają też stacje poza nim. Rozszerzono tablice PKS 854 i 856 o przystanki i kursy z rozkładu przewoźnika. Brakujące współrzędne są oznaczane w widoku kursu.
+
 # JAKNIE v8
 
 - Mapa oferuje wszystkie pojazdy, tylko te z trasy lub ukrycie pojazdów. Zapamiętuje wybór w przeglądarce.

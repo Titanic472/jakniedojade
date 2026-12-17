@@ -69,7 +69,7 @@ function simplify(points){
 export async function compile(source,bytes,date) {
   const csv=zip(bytes), rail=source==='rail'
   const routes={}, trips=new Map(), locations={}, calendars=new Map(), days=[], stops=[], patterns=[], rides=[], shapes={}
-  const index=new Map(), patternIdx=new Map(), usedShape=new Set(),zones=new Set()
+  const index=new Map(), patternIdx=new Map(), usedShape=new Set(),extra=[],outside=new Map()
   await csv('calendar_dates',(r,h)=>{
     const day=r[h.date], id=r[h.service_id]
     if(r[h.exception_type]!=='1')return
@@ -84,9 +84,17 @@ export async function compile(source,bytes,date) {
   }
   await csv('stops',(r,h)=>{
     const lat=+r[h.stop_lat], lon=+r[h.stop_lon], name=r[h.stop_name].trim(), sid=r[h.stop_id]
-    if(rail&&!(lat>=54.06&&lat<=54.83&&lon>=17.73&&lon<=19.05))return
     if(r[h.location_type]==='1')return
     const canonical=r[h.parent_station]||sid
+    // Negative indices are display-only stations outside the planner area.
+    if(rail&&!(lat>=54.06&&lat<=54.83&&lon>=17.73&&lon<=19.05)){
+      if(!outside.has(canonical)){
+        outside.set(canonical,-1-extra.length)
+        extra.push([name,+lat.toFixed(6),+lon.toFixed(6),canonical])
+      }
+      locations[sid]=outside.get(canonical)
+      return
+    }
     if(!index.has(canonical)){
       index.set(canonical,stops.length)
       stops.push([name,+lat.toFixed(6),+lon.toFixed(6),canonical,r[h.zone_id]||''])
@@ -112,7 +120,7 @@ export async function compile(source,bytes,date) {
     t[5].push(i,at,dt,flag,+r[h.stop_sequence],r[h.platform]||'',r[h.track]||'')
   })
   for(const [id,[cal,route,head,shape,num,v]] of trips){
-    if(v.length<14)continue
+    if(v.length<14||rail&&!v.some((x,i)=>i%7===0&&x>=0))continue
     if(source==='ZKM'){
       const sorted=Array.from({length:v.length/7},(_,i)=>v.slice(i*7,i*7+7)).sort((a,b)=>a[4]-b[4]).flat()
       v.splice(0,v.length,...sorted)
@@ -138,12 +146,22 @@ export async function compile(source,bytes,date) {
     const id=r[h.shape_id]
     if(!usedShape.has(id))return
     let x=+r[h.shape_pt_lat],y=+r[h.shape_pt_lon]
-    if(rail&&(x<54.03||x>54.87||y<17.7||y>19.11))return
     if(!geo.has(id))geo.set(id,[])
     geo.get(id).push([+r[h.shape_pt_sequence],Math.round((x-54)*111300),Math.round((y-18)*64800)])
   },true)
   for(const [id,arr] of geo)shapes[id]=simplify(arr.sort((a,b)=>a[0]-b[0]).flatMap(p=>[p[1],p[2]]))
   const dates=[...new Set(days.flat())].sort()
   if(!rides.length||!dates.length||!stops.length)throw Error('Brak danych rozkładowych')
-  return {source,date,first:dates[0],last:dates.at(-1),days,stops,routes,patterns,rides,shapes}
+  if(rail){
+    // Keep only outside stations actually used by services calling in the region.
+    const kept=new Map()
+    for(const [, , ,list] of patterns)for(let i=0;i<list.length;i+=7)if(list[i]<0){
+      const k=list[i]
+      if(!kept.has(k))kept.set(k,-1-kept.size)
+      list[i]=kept.get(k)
+    }
+    const used=Array.from(kept.keys(),k=>extra[-1-k])
+    extra.length=0;extra.push(...used)
+  }
+  return {source,date,extra:rail?extra:undefined,first:dates[0],last:dates.at(-1),days,stops,routes,patterns,rides,shapes}
 }

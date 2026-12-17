@@ -8,7 +8,7 @@ export function plusDay(date,n){
  return d.toISOString().slice(0,10).replaceAll('-','')
 }
 const sliceShape=(t,i,j)=>{
- let a=t.nodes[i],b=t.nodes[j],raw=t.geo, fallback=t.nodes.slice(i,j+1).map(s=>[s.lat,s.lng])
+ let a=t.nodes[i],b=t.nodes[j],raw=t.geo, fallback={path:t.nodes.slice(i,j+1).filter(s=>!s.unmapped).map(s=>[s.lat,s.lng]),shapeAvailable:false}
  if(!raw?.length)return fallback
  if(!t.projection){
    let last=0
@@ -27,7 +27,7 @@ const sliceShape=(t,i,j)=>{
  if(l>=r||x>50000||y>50000)return fallback
  const path=[[a.lat,a.lng]]
  for(let k=l;k<=r;k+=2)path.push([54+raw[k]/111300,18+raw[k+1]/64800])
- return [...path,[b.lat,b.lng]]
+ return {path:[...path,[b.lat,b.lng]],shapeAvailable:true}
 }
 function durationScore(r,o){
  const minutes=r.total/60, wait=r.wait/60, motion=r.moving/60, extra=r.km-r.direct
@@ -57,16 +57,28 @@ export function network(feeds) {
      const s={name,lat,lng,key,src,town,id:stops.length,group:clean(title+' '+town)}
      stops.push(s);return s
    })
+   const extra=(db.extra||[]).map(([name,lat,lng,key])=>({name,lat,lng,key,src,external:true,unmapped:lat==null||lng==null,town:zone(name,src)}))
    const stride=src==='rail'?7:5
    const ps=patterns.map(([route,head,shape,list])=>{
      let [op,line,kind]=routes[route],nodes=[],a=[],d=[],f=[],seq=[],platform=[],track=[],km=[0]
      for(let j=0;j<list.length;j+=stride){
-       const stop=local[list[j]]
-       if(j)km.push(km.at(-1)+distance(nodes.at(-1),stop))
+       const stop=list[j]<0?extra[-list[j]-1]:local[list[j]]
+       if(j)km.push(km.at(-1)+(nodes.at(-1).unmapped||stop.unmapped?0:distance(nodes.at(-1),stop)))
        nodes.push(stop);a.push(list[j+1]);d.push(list[j+2]);f.push(list[j+3]);seq.push(list[j+4])
        platform.push(stride===7?list[j+5]:'');track.push(stride===7?list[j+6]:'')
      }
-     return {src,route,head,nodes,a,d,f,seq,platform,track,km,op,line,kind,geo:shapes[shape]}
+     const t={src,route,head,nodes,a,d,f,seq,platform,track,km,op,line,kind,geo:shapes[shape]}
+     if(!extra.length||!nodes.some(s=>s.external))return t
+     const included=nodes.flatMap((s,i)=>s.external?[]:[i])
+     const regional={...t,full:t,included}
+     for(const field of ['nodes','a','d','f','seq','platform','track','km'])
+       regional[field]=included.map(i=>t[field][i])
+     if(nodes.some(s=>s.unmapped)){
+       regional.km=regional.nodes.reduce((km,s,i)=>{
+         km.push(i?km[i-1]+distance(regional.nodes[i-1],s):0);return km
+       },[])
+     }
+     return regional
    })
    const calendar=[...new Set(days.flat())]
    sets.push({src,ps,rides,days,calendar})
@@ -79,6 +91,49 @@ function lowerBound(a,time) {
  let l=0,h=a.length
  while(l<h){const mid=(l+h)>>>1;if(a[mid].dt<time)l=mid+1;else h=mid}
  return l
+}
+// One timing calculation for the router, full course and stop board. Apply
+// observations before projecting a long-distance train onto local stations.
+export function materializeRun(pattern,dates,base,trip,num,date,live,offset=0){
+ const t=pattern.full||pattern,src=t.src,start=base+offset
+ const rtFeed=live?.[src]
+ let rt=rtFeed?.[trip+'@'+date]
+ if(!rt&&src==='ZKM')rt=rtFeed?.[t.route+'_'+base+'@'+date]
+ if(!rt&&rtFeed?.[trip+'@']&&(dates.length===1||String(trip).includes(date)))rt=rtFeed[trip+'@']
+ if(rt?.cancel)return null
+ if(src==='ZKM'&&rt&&!t.nodes.some(node=>rt.stops['s'+node.key]))rt=undefined
+ const run={t,seconds:false,start,trip,num,date,rt,arr:[],dep:[],skip:[]}
+ if(rt)run.events=[]
+ let delay=rt?.delay,prev=-Infinity
+ for(let i=0;i<t.nodes.length;i++){
+  const stop=t.nodes[i],u=rt?.stops?.[t.seq[i]]||rt?.stops?.['s'+stop.key]
+  if(u?.noData)delay=undefined
+  if(u?.skip)run.skip[i]=true
+  const pa=start+t.a[i],pd=start+t.d[i]
+  const da=eventDelay(u,'a',date,base+t.a[i]),dd=eventDelay(u,'d',date,base+t.d[i])
+  // Carry a delay for routing, but never infer punctuality at a later stop.
+  const arrival=da??(pa===pd?dd:undefined)??delay
+  const a=Math.max(prev,pa+(arrival??0))
+  delay=dd??da??delay
+  const dt=Math.max(a,pd+(delay??0))
+  if(rt&&!u?.skip&&!u?.noData){
+    const same=pa===pd
+    // The rail feed includes unconfirmed scheduled times far in advance.
+    const onArrival=da===0&&(src!=='rail'||u?.a===0||u?.aConfirmed)
+    const onDeparture=dd===0&&(src!=='rail'||u?.d===0||u?.dConfirmed)
+    const tripOnTime=rt.delay===0&&delay===0
+    const arrLive=a!==pa?arrival!=null:onArrival||same&&onDeparture||tripOnTime
+    const depLive=dt!==pd?delay!=null:onDeparture||same&&onArrival||tripOnTime
+    run.events[i]={arrLive,depLive}
+  }
+  if((pa%60||pd%60||a%60||dt%60))run.seconds=true
+  run.arr.push(a);run.dep.push(dt);prev=dt
+ }
+ if(pattern.full){
+   run.t=pattern
+   for(const k of ['arr','dep','skip','events'])if(run[k])run[k]=pattern.included.map(i=>run[k][i])
+ }
+ return run
 }
 function bind(net,o,live,horizon){
  const board=net.stops.map(()=>[]), active=new Set()
@@ -96,37 +151,12 @@ function bind(net,o,live,horizon){
     if(!cal[c])continue
     const t=ps[p],start=base+n*86400
     if(o.avoid?.includes(String(t.line).toUpperCase())||start>horizon+1800||start+t.a.at(-1)<o.start-10800||o.off.includes(t.op)||o.off.includes(t.kind))continue
-    const rtFeed=live?.[src]
-    let rt=rtFeed?.[trip+'@'+date]
-    if(!rt&&src==='ZKM')rt=rtFeed?.[t.route+'_'+base+'@'+date]
-    if(!rt&&rtFeed?.[trip+'@']&&(days[c].length===1||String(trip).includes(date)))rt=rtFeed[trip+'@']
-    if(rt?.cancel)continue
-    if(src==='ZKM'&&rt&&!t.nodes.some(node=>rt.stops['s'+node.key]))rt=undefined
-    const run={t,id:id++,start,trip,num,date,rt,arr:[],dep:[],skip:[]}
-    if(rt)run.events=[]
-    let delay=rt?.delay,prev=-Infinity
+    if(t.nodes.length<2)continue
+    const run=materializeRun(t,days[c],base,trip,num,date,live,n*86400)
+    if(!run)continue
+    run.id=id++
     for(let i=0;i<t.nodes.length;i++){
-     const stop=t.nodes[i],u=rt?.stops?.[t.seq[i]]||rt?.stops?.['s'+stop.key]
-     if(u?.noData)delay=undefined
-     if(u?.skip)run.skip[i]=true
-     const pa=start+t.a[i],pd=start+t.d[i]
-     const da=eventDelay(u,'a',date,base+t.a[i]),dd=eventDelay(u,'d',date,base+t.d[i])
-     // Carry a delay for routing, but never infer punctuality at a later stop.
-     const arrival=da??(pa===pd?dd:undefined)??delay
-     const a=Math.max(prev,pa+(arrival??0))
-     delay=dd??da??delay
-     const dt=Math.max(a,pd+(delay??0))
-     if(rt&&!u?.skip&&!u?.noData){
-       const same=pa===pd
-       // The rail feed includes unconfirmed scheduled times far in advance.
-       const onArrival=da===0&&(src!=='rail'||u?.a===0||u?.aConfirmed)
-       const onDeparture=dd===0&&(src!=='rail'||u?.d===0||u?.dConfirmed)
-       const tripOnTime=rt.delay===0&&delay===0
-       const arrLive=a!==pa?arrival!=null:onArrival||same&&onDeparture||tripOnTime
-       const depLive=dt!==pd?delay!=null:onDeparture||same&&onArrival||tripOnTime
-       run.events[i]={arrLive,depLive}
-     }
-     run.arr.push(a);run.dep.push(dt);prev=dt
+     const stop=t.nodes[i],dt=run.dep[i]
      if(i<t.nodes.length-1&&!(t.f[i]&1)&&!run.skip[i]&&dt>=o.start&&dt<=horizon)board[stop.id].push({run,i,dt})
     }
    }
@@ -151,15 +181,20 @@ function segments(run,i,j) {
  const t=run.t
  return t.nodes.slice(i,j+1).map((s,k)=>{
    const a=k+i
-   return {...s,arr:run.arr[a],dep:run.dep[a],planArr:run.start+t.a[a],planDep:run.start+t.d[a],...run.events?.[a],platform:t.platform[a],track:t.track[a],skip:!!run.skip[a],request:!!(t.f[a]&4)}
+   return {...s,sequence:t.seq[a],noPickup:!!(t.f[a]&1),noDropoff:!!(t.f[a]&2),arr:run.arr[a],dep:run.dep[a],planArr:run.start+t.a[a],planDep:run.start+t.d[a],...run.events?.[a],platform:t.platform[a],track:t.track[a],skip:!!run.skip[a],request:!!(t.f[a]&4)}
  })
+}
+export function rideLeg(run,i=0,j=run.t.nodes.length-1){
+ const t=run.t,stops=segments(run,i,j)
+ return {kind:t.kind,op:t.op,line:t.line,head:t.head,num:run.num,trip:run.trip,serviceDate:run.date,
+   secondsShown:run.seconds,live:stops.some((s,k)=>k>0&&s.arrLive||k<stops.length-1&&s.depLive),
+   stops,from:stops[0],to:stops.at(-1),dt:run.dep[i],arr:run.arr[j],plan:run.start+t.d[i],...sliceShape(t,i,j)}
 }
 function output(r,o){
  let legs=[]
  for(let a=r.tail;a?.run;a=a.prev){
-   const {i,j,run,link,dt,arr,buffer,spare}=a,{t}=run
-   const stops=segments(run,i,j)
-   legs.unshift({kind:t.kind,op:t.op,line:t.line,head:t.head,num:run.num,trip:run.trip,serviceDate:run.date,live:stops.some((s,k)=>k>0&&s.arrLive||k<stops.length-1&&s.depLive),stops,from:stops[0],to:stops.at(-1),dt,arr,plan:run.start+t.d[i],path:sliceShape(t,i,j),buffer,spare})
+   const {i,j,run,link,dt,buffer,spare}=a
+   legs.unshift({...rideLeg(run,i,j),buffer,spare})
    if(link.seconds){
      // A later train may be reached by leaving home later, including a walk to the station.
      const depart=a.prev.run?a.prev.arr:dt-link.seconds

@@ -21,7 +21,7 @@ function join(a,b,via,o){
  const through=ride(x)&&ride(y)&&sameRide(x,y)&&x.to.id===y.from.id
  const stay=via.minutes*60,gap=b.dt-a.arr
  if(gap<stay)return
- const viaStops=[...(a.viaStops||[]),{point:via.point,arr:a.arr,dep:b.dt,stay,planArr:x.to.planArr,arrLive:x.to.arrLive,planDep:y.from.planDep,depLive:y.from.depLive}]
+ const viaStops=[...(a.viaStops||[]),{point:via.point,arr:a.arr,dep:b.dt,stay,secondsShown:x.secondsShown||y.secondsShown,planArr:x.to.planArr,arrLive:x.to.arrLive,planDep:y.from.planDep,depLive:y.from.depLive}]
  let legs,penalty=a.penalty+b.penalty,spare
  if(through){
    // A through ride at an intermediate station is not a change of vehicles.
