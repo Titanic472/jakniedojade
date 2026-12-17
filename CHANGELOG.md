@@ -1,3 +1,9 @@
+# JAKNIE v11
+
+- Dodano instalację JAKNIE na telefonie i komputerze, ikonę aplikacji oraz osobne okno planera.
+- Przycisk pod wyszukiwarką otwiera instalator lub instrukcję dla danej przeglądarki. Znika po uruchomieniu z ikony.
+- Po zapisaniu pakietu można otworzyć planer, rozkłady i mapę regionu bez sieci. Dane na żywo i zapytania o lokalizację nie trafiają do pamięci podręcznej aplikacji.
+
 # JAKNIE v10
 
 - Litery A i B oraz numery punktów pośrednich są częścią grafiki pinezki. Warstwa tła nie zasłania już oznaczeń. Pinezki mają pierwszeństwo przed etykietami pojazdów.

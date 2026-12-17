@@ -611,3 +611,12 @@ nav .data b{position:absolute;top:-9px;right:-12px;font-size:.68rem}
 .toneKey{display:grid;gap:8px;margin:12px 0}
 .toneKey>div{display:flex;align-items:center;gap:12px;font-size:.88rem}
 .toneKey .veh{flex:0 0 42px}
+
+.installApp{display:flex;width:fit-content;max-width:100%;margin:7px auto -6px;min-height:44px;padding:0 12px;color:var(--dim);font-size:.9rem;gap:7px;border-radius:12px}
+.installApp:hover{background:var(--soft);color:var(--ink)}
+.installIntro{display:flex;align-items:center;gap:15px;line-height:1.45}
+.installSteps{padding-left:24px;line-height:1.55;margin:20px 0}
+.installSteps li{padding-left:5px;margin-bottom:12px}
+.installSteps li::marker{font-weight:800;color:var(--violet)}
+.offlineNotice{display:flex;align-items:center;justify-content:center;gap:8px;font-size:.88rem;font-weight:650;padding:11px 16px;background:var(--soft);line-height:1.4}
+@media (display-mode:standalone),(display-mode:minimal-ui),(display-mode:window-controls-overlay){.installApp{display:none}}

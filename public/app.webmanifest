@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "JAKNIE – planer podróży",
+  "short_name": "JAKNIE",
+  "description": "Planuj podróże i sprawdzaj rozkłady jazdy w Trójmieście i okolicach.",
+  "lang": "pl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffda32",
+  "categories": ["travel", "navigation"],
+  "icons": [
+    {"src":"/icons/app-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/icons/app-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"/icons/maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}

@@ -2,6 +2,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {TrainFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower,Database,Map as MapIcon,List,Trash2, Moon,Sun,Monitor,Plus,ArrowUp,ArrowDown,CircleCheck, LifeBuoy, ArrowLeft,PanelLeft,HelpCircle} from 'lucide-react'
 import CityMap from './Map'
+import {InstallButton,InstallGuide,OfflineNotice,usePwa} from './Pwa'
 import {useSchedule,Board,Course} from './schedules'
 import {pointKey} from './points'
 import {makePage,addPage,addEarlier,updatePage} from './results'
@@ -29,6 +30,7 @@ const identity=o=>[o.mode,pointKey(o.from),pointKey(o.to),o.off.join(),o.profile
 const timeStamp=t=>new Date(t).toLocaleString('pl-PL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:zone})
 const similar=(a,b)=>a.uid===b.uid
 export default function App(){
+ const pwa=usePwa()
  const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[scope,Scope]=useState('route'),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
  const [theme,Theme]=useState('system')
  const autoTime=useRef(true)
@@ -43,6 +45,7 @@ export default function App(){
    function sync(){
      const dark=theme==='dark'||theme==='system'&&media.matches
      document.documentElement?.setAttribute('data-theme',dark?'dark':'light')
+     document.querySelector?.('meta[name="theme-color"]')?.setAttribute('content',dark?'#171a1f':'#ffda32')
    }
    sync()
    media.addEventListener?.('change',sync)
@@ -334,8 +337,9 @@ export default function App(){
     }
   },60000)
   const resume=()=>{if(!document.hidden){w.postMessage({type:'refresh'});w.postMessage({type:'live'})}}
+  window.addEventListener?.('online',resume)
   document.addEventListener('visibilitychange',resume)
-  return()=>{loaded.current=false;clearInterval(timer);clearTimeout(toast.current);w.terminate();document.removeEventListener('visibilitychange',resume)}
+  return()=>{loaded.current=false;clearInterval(timer);clearTimeout(toast.current);w.terminate();window.removeEventListener?.('online',resume);document.removeEventListener('visibilitychange',resume)}
  },[])
  function setFav(){
    if(!o.from||!o.to){note('Najpierw wybierz oba miejsca.');return}
@@ -378,6 +382,7 @@ export default function App(){
   </header>
   <div className="workspace">
    <aside ref={panel}>
+    {pwa.offline&&<OfflineNotice/>}
     {schedule.view==='course'?<Course schedule={schedule} onFocus={focusPoint} back={scheduleBack}/>:
      schedule.view==='board'?<Board schedule={schedule} today={date.date} now={date.start} open={openCourse}/>:
      details&&r?<div className="detailWrap"><div className="between back"><button onClick={backToList}><ArrowLeft size={18}/>Wszystkie trasy</button><button aria-label="Zamknij szczegóły" onClick={backToList}><X size={20}/></button></div><h2>Szczegóły podróży</h2>
@@ -413,6 +418,7 @@ export default function App(){
       {isMove&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>{o.openEnd?'Dodaj godzinę przyjazdu':'Na miejscu do '+at(o.end)}</button>}
       {isFast&&<button className="deadline" onClick={()=>M('time')}><Timer size={18}/>Zdążę czy nie? {o.deadline?'Do '+at(o.end):'Podaj godzinę przyjazdu'}</button>}
       <div className="submit"><button className="primary" disabled={busy||!stops.length} onClick={()=>submit(autoTime.current?{...o,...clock()}:o,true)}>{busy?<LoaderCircle className="spin" size={21}/>:<Search size={21} strokeWidth={2.6}/>}{!stops.length?'Wczytuję rozkłady…':busy&&street?'Sprawdzam dojścia · '+street:busy?(o.mode==='bad'?'Szukam objazdów…':'Szukam tras…'):'Szukaj trasy'}</button>{isFast&&<button className="rescue" onClick={()=>locate('from',true)}><LifeBuoy size={19}/>Ratuj mnie</button>}</div>
+      {!res&&<InstallButton pwa={pwa}/>}
      </div>
      {error&&<div className="empty">{error}<button onClick={()=>location.reload()}>Odśwież</button></div>}
      {res&&<div ref={section} className="results">
@@ -447,6 +453,7 @@ export default function App(){
       pin={pin} pinSet={Pin} onPick={pick} request={request} focus={focus} locate={which=>locate(which)}/>
    {alt&&<div className="alternative shadow"><b>{alt.invalid?'Sprawdź zmieniony plan':'Zmiana czasu przejazdu'}</b><p>{alt.data.list[0]?'Nowa propozycja od '+alt.form.from.name+' · przyjazd '+at(alt.data.list[0].arr):'Nie znaleziono alternatyw.'}</p><button onClick={()=>{schedule.close();O(alt.form);R(alt.data);I(0);D(false);T(false);Alt(null);Expand(false)}}>Zobacz wyniki</button><button onClick={()=>Alt(null)}>Zamknij</button></div>}
   </div>
+  <InstallGuide pwa={pwa}/>
   {schedule.selection?.modal&&<Course schedule={schedule}/>}
   {msg&&<div role="status" className="toast">{msg}</div>}
   {modal==='theme'&&<Sheet title="Motyw" close={close}><div className="themeOptions">

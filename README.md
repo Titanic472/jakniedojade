@@ -6,6 +6,14 @@ Wersja webowa do testów tras po Trójmieście i okolicach. Interfejs React / Vi
 
 Node 22.13+ lub 24, npm ci, npm run dev. Wydanie przygotowuje npm run build. W katalogu public/data są spakowane przetworzone dane. Nie potrzeba kluczy API ani lokalnej bazy PostgreSQL.
 
+## Instalacja na urządzeniu
+
+Na stronie głównej pod wyszukiwarką wybierz **Zainstaluj JAKNIE**. Aplikacja otworzy instalator przeglądarki lub wyświetli instrukcję dla urządzenia. Na iPhonie i iPadzie w Safari wybierz **Udostępnij**, potem **Do ekranu głównego**. Jeśli urządzenie pokazuje opcję **Otwórz jako aplikację www**, włącz ją.
+
+Wydanie produkcyjne korzysta z HTTPS i zakresu od katalogu głównego. Podczas pierwszej wizyty połącz się z siecią. Po zapisaniu pakietu przez przeglądarkę planer może uruchomić się z lokalną mapą regionu i rozkładami w ich okresie obowiązywania. Wyszukiwanie adresów, dokładne trasy drogowe, zewnętrzne kafelki, aktualizacje i dane na żywo wymagają połączenia. Wyczyszczenie danych witryny może usunąć zapisany pakiet.
+
+Wtyczka scripts/vite/planner-pwa.ts buduje dokument offline z tym samym komponentem planera. Wygenerowany sw.js pobiera wyłącznie określone pliki statyczne, omija API, a po udanym odnowieniu pakietu wycofuje poprzednią kopię. Do sprawdzenia gotowej kompilacji służy `node scripts/pwa-check.mjs`. Ikony PNG można ponownie wygenerować z logo poleceniem `node scripts/icons.mjs`.
+
 ## Weryfikacja
 
 Uruchom node scripts/check.mjs w katalogu głównym. Regresja dotyczy wersji GTFS z grudnia 2026 i wyjazdów 15 grudnia. Opcjonalny argument wskazuje katalog z oryginalnymi odpowiedziami GTFS-RT o nazwach both, updates.pb, gdynia-tripUpdates. Uruchom node scripts/probe.mjs, aby porównać trasy i czasy wyszukiwania. Po zmianie danych wydania dobierz aktualny dzień i zaktualizuj jawne oczekiwania testów.
