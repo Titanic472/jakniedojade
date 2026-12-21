@@ -4,10 +4,12 @@ import {catalogue,matchChoices,departures,fullCourse,rideId} from '../public/tim
 import {network,materializeRun,rideLeg} from '../public/engine.js'
 import {vehicleTone} from '../public/vehicles.js'
 
-const cat=catalogue(net),date='20261217'
+const cat=catalogue(net),date='20261222'
 for(const query of ['168','M32','SKM RE3','EIP']){
  const choice=matchChoices(cat.line,query)[0]
  assert.equal(choice.title,query)
+ assert.match(choice.color,/^#[0-9A-F]{6}$/)
+ assert.match(choice.textColor,/^#[0-9A-F]{6}$/)
  const rows=departures(net,{...choice,date})
  assert(rows.length>1)
  assert.equal(new Set(rows.map(rideId)).size,rows.length)
@@ -15,6 +17,8 @@ for(const query of ['168','M32','SKM RE3','EIP']){
    if(i)assert(row.dt>=rows[i-1].dt)
    const course=fullCourse(net,row)
    assert.equal(course.from.name,row.origin)
+   assert.equal(row.color,course.color)
+   assert.equal(row.textColor,course.textColor)
    assert.equal(course.to.name,row.destination)
    assert.equal(course.secondsShown,row.secondsShown)
    assert(course.path.length>=2&&course.path.flat().every(Number.isFinite))
@@ -39,7 +43,7 @@ assert.equal(train.to.name,'Gdynia Główna')
 assert(train.from.external&&!net.stops.some(s=>s.name==='Gliwice'))
 console.log('PASS station board, train by name/number, retained interregional stops')
 
-const prev='20261216'
+const prev='20261221'
 const toy=network([{source:'ZTM',days:[[prev]],routes:{r:['ZTM','X','bus']},shapes:{},
  stops:['A','B','C','D'].map((s,i)=>[s,54+i/100,18,s]),patterns:[['r','D','',[
   0,0,0,0,1,1,60,120,0,2,2,180,180,1,3,3,210,210,0,4
@@ -63,7 +67,7 @@ assert.equal(c.stops[1].dep,86475)
 const partial=rideLeg(materializeRun(toy.sets[0].ps[0],[prev],86340,'test','',prev,{}),0,1)
 assert(partial.secondsShown&&partial.stops.every(s=>!(s.arr%60||s.dep%60)))
 console.log('PASS midnight, no pickup, cancelled and skipped stops, separate arrival/departure updates, seconds outside passenger segment')
-for(const [delay,color] of [[undefined,'unknown'],[-1,'early'],[0,'punctual'],[1,'yellow'],[300,'yellow'],[301,'orange'],[600,'orange'],[601,'red'],[1200,'red'],[1201,'maroon'],[1800,'maroon']]){
+for(const [delay,color] of [[undefined,'unknown'],[-1,'early'],[0,'punctual'],[1,'punctual'],[3,'punctual'],[60,'punctual'],[61,'yellow'],[300,'yellow'],[301,'orange'],[600,'orange'],[601,'red'],[1200,'red'],[1201,'maroon'],[1800,'maroon']]){
  const route={legs:[c]}
  assert.equal(vehicleTone({...b,delay},route),color)
  assert.equal(vehicleTone({...b,trip:'other',delay},route),'inactive')

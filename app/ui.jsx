@@ -1,7 +1,7 @@
 'use client'
 import React,{useEffect,useRef,useState} from 'react'
 import {TrainFront,TramFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower} from 'lucide-react'
-import {colors} from './Map'
+import {colors,lineText} from './Map'
 import {lineName} from '../public/vehicles.js'
 import {clean} from '../public/engine.js'
 import {pointKey,recentPoints} from './points'
@@ -144,7 +144,7 @@ export function Strategy({o,change}){
 }
 export function Badge({l}){
  const Icon={train:TrainFront,long:TrainFront,bus:Bus,trolley:Bus,tram:TramFront,walk:Footprints,car:Car,taxi:Car,scooter:Bike,bike:Bike}[l.kind]||Bus
- return <span className={'badge '+l.kind} style={{'--c':colors[l.kind]}}><Icon size={16} strokeWidth={2.3}/>{lineName(l.op,l.line,l.num)||(l.kind==='walk'?Math.ceil(l.seconds/60)+'′':kinds[l.kind])}</span>
+ return <span className={'badge '+l.kind} style={{'--c':l.color||colors[l.kind],color:lineText(l)}}><Icon size={16} strokeWidth={2.3}/>{lineName(l.op,l.line,l.num)||(l.kind==='walk'?Math.ceil(l.seconds/60)+'′':kinds[l.kind])}</span>
 }
 function Verdict({r,o}){
  if(o.mode!=='fast'||!o.deadline)return null
@@ -205,7 +205,7 @@ export function StopTimes({arr,dep,planArr,planDep,arrLive,depLive,secondsShown}
    <StopEvent value={dep} plan={planDep} live={depLive} seconds={seconds}/>
  </span>
 }
-export function Itinerary({r,o,track,setTrack,onFocus,save,fav,onCourse}){
+export function Itinerary({r,o,track,trackingHint,setTrack,onFocus,save,fav,onCourse}){
  const requested=r.requested??o.start
  return <>
   <div className="between"><Hours r={r} precise/><b>{dur(r.arr-r.dt)}</b></div>
@@ -215,14 +215,14 @@ export function Itinerary({r,o,track,setTrack,onFocus,save,fav,onCourse}){
   <Verdict r={r} o={o}/>
   <div className={'quip '+o.mode}><strong>{o.mode==='bad'?r.name+' · '+r.score+'/100':o.mode==='fast'?r.risk:r.name}</strong>{o.mode==='bad'?r.explain:o.mode==='move'&&o.openEnd?'Wyjdź o '+at(r.dt):null}</div>
   <div className="row actions"><button onClick={save}><Heart size={18} fill={fav?'currentColor':'none'}/>{fav?'Zapisano':'Zapisz trasę'}</button><button className={track?'track':''} onClick={()=>setTrack(!track)}><BellRing size={17}/>{track?'Zakończ śledzenie':'Śledź podróż'}</button></div>
-  {track&&<p className="note">Co minutę sprawdzamy alternatywy w otwartej karcie. W trakcie jazdy wybierz „Ratuj mnie”, aby przeliczyć z GPS.</p>}
+  {track&&<p className="note">{trackingHint||'Co minutę sprawdzam połączenia w otwartej karcie. Jeśli pozwolisz na dostęp do lokalizacji, uwzględnię też Twoją pozycję.'}</p>}
   {r.legs.map((l,i)=>{
    const prev=i?r.legs[i-1].arr:requested,stay=r.viaStops?.find(v=>v.arr===prev&&v.dep===l.dt)?.stay||0,wait=l.dt-prev-stay
    return <div key={i}>
     {l.op&&l.spare<120&&!wait&&r.legs.slice(0,i).some(p=>p.op)&&<div className="wait warn">Na styk · {Math.max(0,Math.floor(l.spare/60))} min zapasu</div>}
     {stay>0&&<div className="wait"><Clock3 size={15}/>Pobyt · {dur(stay)}</div>}
     {wait>0&&<div className="wait"><Clock3 size={15}/>{i?'Na przesiadkę':'Do odjazdu'} · {dur(wait)}{l.spare!=null&&l.op&&r.legs.slice(0,i).some(p=>p.op)&&<span className={l.spare<120?'warn':''}>Zapas {Math.floor(l.spare/60)} min</span>}</div>}
-    <div className="leg" style={{'--c':colors[l.kind]}}>
+    <div className="leg" style={{'--c':l.color||colors[l.kind]}}>
      <div className="place"><b><EventTime seconds={l.secondsShown?'always':false} value={l.dt} plan={l.from.planDep} live={l.op&&l.from.depLive}/></b><button onClick={()=>onFocus(l.from)}>{l.from.name}</button></div>
      <Platform l={l} s={l.from}/>
      <div className="legContent"><div className="badgeRow">{l.op&&l.trip?<button className="courseLink" aria-label={'Pokaż cały kurs '+lineName(l.op,l.line,l.num)} onClick={()=>onCourse?.(l)}><Badge l={l}/><ChevronRight size={16}/></button>:<Badge l={l}/>}<strong>{dur(l.arr-l.dt)}</strong></div>

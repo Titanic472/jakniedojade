@@ -135,9 +135,18 @@ export function vehicleTone(v,route){
  if(route?.legs.some(l=>l.op)&&!route.legs.some(l=>l.op&&l.trip===v.trip&&l.from.src===v.src&&l.serviceDate===v.serviceDate))return 'inactive'
  if(!Number.isFinite(v.delay))return 'unknown'
  if(v.delay<0)return 'early'
- if(v.delay===0)return 'punctual'
+ if(v.delay<=60)return 'punctual'
  if(v.delay<=300)return 'yellow'
  if(v.delay<=600)return 'orange'
  if(v.delay<=1200)return 'red'
  return 'maroon'
+}
+
+// Interpolate within each legend interval. CSS handles the green base in
+// both themes, and the foreground switches on the darker reds.
+export function delayBlend(tone,seconds){
+ const interval={yellow:[60,300],orange:[300,600],red:[600,1200],maroon:[1200,1800]}[tone]
+ if(!interval)return ''
+ const [from,to]=interval
+ return Math.min(100,Math.max(0,100*(seconds-from)/(to-from))).toFixed(2)+'%'
 }

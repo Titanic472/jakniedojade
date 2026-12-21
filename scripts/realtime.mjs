@@ -5,7 +5,7 @@ import {network,search} from '../public/engine.js'
 import {decode,serviceSeconds} from '../public/realtime.js'
 import {lineName,railObservations,selectedVehicles,vehicleFields} from '../public/vehicles.js'
 
-const date='20261215',midnight=Date.parse('2026-12-15T00:00:00+01:00')/1000
+const date='20261222',midnight=Date.parse('2026-12-22T00:00:00+01:00')/1000
 assert.equal(serviceSeconds(midnight+90000,date),90000)
 assert.equal(serviceSeconds(midnight-61,date),-61)
 assert.equal(serviceSeconds(Date.parse('2026-07-14T09:00:00Z')/1000,'20260714'),39600)
@@ -42,7 +42,7 @@ assert.equal(observation.delay,180)
 assert.equal(railObservations(g.sets[0],updates,now+720).length,0)
 assert.equal(railObservations(g.sets[0],updates,now-30)[0].time,now-121)
 assert.equal(Object.fromEntries(vehicleFields(observation)).Linia,'SKM R31')
-const ghosts=[{trip:'run2'},{serviceDate:'20261214'},{src:'ZKM'},{trip:undefined},{time:now-901}].map(m=>({...observation,...m}))
+const ghosts=[{trip:'run2'},{serviceDate:'20261221'},{src:'ZKM'},{trip:undefined},{time:now-901}].map(m=>({...observation,...m}))
 assert.deepEqual(selectedVehicles(route,ghosts,now),[])
 assert.deepEqual(selectedVehicles(null,[observation],now),[])
 assert.deepEqual(selectedVehicles(route,[...ghosts,observation],now),[observation])

@@ -2,11 +2,17 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {Bus,ChevronDown, Plus,Minus,LocateFixed,Scan,Layers,MapPin,Maximize2,Minimize2,ArrowLeft,X} from 'lucide-react'
 
-import {vehicleFields,lineName,selectedVehicles,stationTTL,vehicleKey,vehicleTone} from '../public/vehicles.js'
+import {vehicleFields,lineName,selectedVehicles,stationTTL,vehicleKey,vehicleTone,delayBlend} from '../public/vehicles.js'
 import {mapPoint} from './points'
 const esc=s=>String(s??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[k])
 export const colors={train:'#6840ed',long:'#d43c79',bus:'#167be8',trolley:'#008777',tram:'#ed6141',walk:'#4c4a59',taxi:'#ac6404',car:'#2467db',scooter:'#0a8262',bike:'#0a8262'}
 
+export function lineText(l){
+ if(l.textColor)return l.textColor
+ if(!l.color)return undefined
+ const [r,g,b]=l.color.slice(1).match(/../g).map(hex=>parseInt(hex,16))
+ return .299*r+.587*g+.114*b>158?'#15151a':'#fff'
+}
 const regionalBounds=[[53.9,17.4],[55.03,19.5]]
 // Leaflet gives SVGs their own z-index. Paint the caption inside the same
 // graphic as the pin so no sibling layer can cover just the letter.
@@ -92,7 +98,7 @@ function base(L,map,[tiles,places,refs]){
  labels();map.on('moveend zoomend resize',labels)
  return {grid,layer,labels}
 }
-export default function CityMap({onVehicle,timetable=false,route,from,to,via,positions,onScope,onPick,scope,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
+export default function CityMap({userPosition,onVehicle,timetable=false,route,from,to,via,positions,onScope,onPick,scope,locate,focus,expanded,onExpand,request,stops,view,onBack,pin,pinSet}){
  const ref=useRef(), m=useRef(), callback=useRef(),[ready,readySet]=useState(false),[street,setStreet]=useState(false),[fault,setFault]=useState(false)
  const vehicleClick=useRef()
  vehicleClick.current=onVehicle
@@ -178,16 +184,16 @@ export default function CityMap({onVehicle,timetable=false,route,from,to,via,pos
     const path=l.path
     if(!path.length)return
     const walk=l.kind==='walk'
-    const line=L.polyline(path,{weight:wide?(walk?7:10):walk?4:6,color:wide?'white':colors[l.kind],opacity:wide?.94:1,dashArray:walk?'1,8':undefined,lineCap:'round',lineJoin:'round',interactive:!wide}).addTo(g)
+    const line=L.polyline(path,{weight:wide?(walk?7:10):walk?4:6,color:wide?'white':l.color||colors[l.kind],opacity:wide?.94:1,dashArray:walk?'1,8':undefined,lineCap:'round',lineJoin:'round',interactive:!wide}).addTo(g)
     if(!wide){
      points.push(...path)
      if(walk)line.bindTooltip(l.estimate?'Dojście szacunkowe · linia prosta':'Pieszo')
      if(!walk){
       const label=lineName(l.op,l.line,l.num)
-      if(label&&path.length>1)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,kind:l.kind})
+      if(label&&path.length>1)tags.push({pos:path[Math.floor((path.length-1)*.52)],text:label,color:l.color||colors[l.kind],ink:lineText(l)||'#fff'})
       if(l.stops)for(let k=1;k<l.stops.length-1;k++){
        const s=l.stops[k];if(s.skip||s.unmapped)continue
-       L.circleMarker([s.lat,s.lng],{radius:3.1,fillColor:'white',fillOpacity:1,color:colors[l.kind],weight:2}).bindTooltip(esc(s.name)).addTo(g)
+       L.circleMarker([s.lat,s.lng],{radius:3.1,fillColor:'white',fillOpacity:1,color:l.color||colors[l.kind],weight:2}).bindTooltip(esc(s.name)).addTo(g)
       }
       if(i)marker(path[0],'<i class="changePin"></i>',100)
       line.bindTooltip(esc(label)+' · '+esc(l.head||l.to.name))
@@ -203,12 +209,12 @@ export default function CityMap({onVehicle,timetable=false,route,from,to,via,pos
    m.current.bounds=points.length?L.latLngBounds(points):null
    if(!points.length)return
    const placed=[from,to,...(via||[]).map(v=>v.point)].filter(Boolean).map(p=>map.latLngToContainerPoint([p.lat,p.lng]))
-   for(const {pos,text,kind} of tags){
+   for(const {pos,text,color,ink} of tags){
      const p=map.latLngToContainerPoint(pos)
      if(placed.some(q=>p.distanceTo(q)<58))continue
      placed.push(p)
-     const icon='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.3" stroke-linecap="round"><rect x="4" y="3" width="16" height="16" rx="4"/><path d="M5 11h14M8 15h1m6 0h1M8 19l-2 3m10-3 2 3"/></svg>'
-     marker(pos,'<span class="lineTag" style="background:'+colors[kind]+'">'+icon+' '+esc(text)+'</span>',300)
+     const icon='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><rect x="4" y="3" width="16" height="16" rx="4"/><path d="M5 11h14M8 15h1m6 0h1M8 19l-2 3m10-3 2 3"/></svg>'
+     marker(pos,'<span class="lineTag" style="background:'+color+';color:'+ink+'">'+icon+' '+esc(text)+'</span>',300)
    }
    for(const [i,p] of [from,to].entries()){
      if(!p)continue
@@ -241,6 +247,17 @@ export default function CityMap({onVehicle,timetable=false,route,from,to,via,pos
    return()=>cancelAnimationFrame(frame)
  },[ready,view,request,expanded,pointsKey,selectedCourse])
  useEffect(()=>{
+   if(!ready||!userPosition)return
+   const {L,map}=m.current
+   const {lat,lng,accuracy}=userPosition
+   const ring=L.circle([lat,lng],{interactive:false,radius:accuracy,color:'#196fe1',weight:1,opacity:.35,fillOpacity:.09}).addTo(map)
+   const marker=L.marker([lat,lng],{
+     icon:L.divIcon({className:'gpsPoint',iconSize:[18,18],iconAnchor:[9,9],html:'<span role="img" aria-label="Twoja lokalizacja"></span>'}),
+     zIndexOffset:1800,interactive:false,keyboard:false
+   }).addTo(map)
+   return()=>{ring.remove();marker.remove()}
+ },[ready,userPosition])
+ useEffect(()=>{
    if(!ready||!focus)return
    m.current.map.setView([focus.lat,focus.lng],15)
  },[ready,focus])
@@ -251,16 +268,22 @@ export default function CityMap({onVehicle,timetable=false,route,from,to,via,pos
    if(!request)for(const v of visible){
     const key=vehicleKey(v),previous=icons.get(key)
     keep.add(key)
-    const fields=vehicleFields(v),tone=vehicleTone(v,route)
+    const fields=vehicleFields(v),tone=vehicleTone(v,route),blend=delayBlend(tone,v.delay)
+    const ink=(tone==='red'&&v.delay<=1040||tone==='yellow'&&v.delay>=164)?'#111':'#fff'
     const html='<dl class="vehicleInfo">'+fields.map(([name,value])=>'<dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd>').join('')+'</dl>'
     const stationTime=v.station&&new Date(v.time*1000).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Warsaw'})
     const label=[v.station&&'Ostatnia stacja '+v.station+' '+stationTime,v.line?'Linia '+v.line:'Pojazd',v.head,v.number].filter(Boolean).join(' · ')
     if(previous&&previous.label===label){
       const marker=previous.marker
       previous.vehicle=v
-      if(previous.tone!==tone){
+      if(previous.tone!==tone||previous.blend!==blend){
         const el=marker.getElement?.()?.firstElementChild
-        if(el)el.dataset.tone=tone
+        if(el){
+          el.dataset.tone=tone
+          if(blend){el.style.setProperty('--blend',blend);el.style.setProperty('--delay-ink',ink)}
+          else{el.style.removeProperty('--blend');el.style.removeProperty('--delay-ink')}
+        }
+        previous.blend=blend
         previous.tone=tone
       }
       if(previous.lat!==v.lat||previous.lng!==v.lng){
@@ -275,12 +298,12 @@ export default function CityMap({onVehicle,timetable=false,route,from,to,via,pos
     }
     if(previous)g.removeLayer(previous.marker)
     const marker=L.marker([v.lat,v.lng],{title:label,alt:label,zIndexOffset:1400,riseOnHover:true,bubblingMouseEvents:false,
-     icon:L.divIcon({className:v.station?'veh stationReport':'veh',iconSize:[v.station?146:Math.max(40,(v.line?.length||0)*10+12),40],html:'<span data-tone="'+tone+'">'+(v.station?'<small>Ostatnia stacja · '+esc(stationTime)+'</small>':'')+esc(v.line||'•')+'</span>'})})
+     icon:L.divIcon({className:v.station?'veh stationReport':'veh',iconSize:[v.station?146:Math.max(40,(v.line?.length||0)*10+12),40],html:'<span data-tone="'+tone+'"'+(blend?' style="--blend:'+blend+';--delay-ink:'+ink+'"':'')+'>'+(v.station?'<small>Ostatnia stacja · '+esc(stationTime)+'</small>':'')+esc(v.line||'•')+'</span>'})})
      .bindPopup(html,{maxWidth:284,minWidth:204,autoPanPaddingTopLeft:[14,72],autoPanPaddingBottomRight:[12,28]}).addTo(g)
     // Only the explicit click opening a popup may bring it into view.
     marker.on('popupopen',e=>{e.popup.options.autoPan=false})
     marker.on('popupclose',e=>{e.popup.options.autoPan=true})
-    const item={marker,label,html,tone,vehicle:v,lat:v.lat,lng:v.lng}
+    const item={marker,label,html,tone,blend,vehicle:v,lat:v.lat,lng:v.lng}
     marker.on('click',()=>vehicleClick.current?.(item.vehicle))
     icons.set(key,item)
    }
@@ -313,7 +336,7 @@ export default function CityMap({onVehicle,timetable=false,route,from,to,via,pos
   <div className="maplayers"><button title="Zmień mapę" aria-label="Zmień mapę" aria-pressed={street} className={'shadow square '+(street?'dark':'')} onClick={()=>setStreet(!street)}><Layers size={21}/></button></div>
   <div className="mapctrl">
    <button title="Pokaż całą trasę" aria-label="Pokaż całą trasę" className="shadow square" onClick={fit}><Scan size={21}/></button>
-   {!timetable&&<button title="Moja lokalizacja" aria-label="Moja lokalizacja" className="shadow square" onClick={()=>locate(request||'from')}><LocateFixed size={21}/></button>}
+   <button title="Moja lokalizacja" aria-label="Moja lokalizacja" className="shadow square" onClick={()=>locate(request||(view==='form'?'from':'map'))}><LocateFixed size={21}/></button>
    <div className="zoom shadow"><button className="square" title="Przybliż" aria-label="Przybliż" onClick={()=>m.current?.map.zoomIn()}><Plus size={22}/></button><button className="square" title="Oddal" aria-label="Oddal" onClick={()=>m.current?.map.zoomOut()}><Minus size={22}/></button></div>
   </div>
   {fault&&<div className="mapMsg">Mapa uliczna niedostępna. Widok regionalny.</div>}

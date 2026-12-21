@@ -11,7 +11,7 @@ function index(net){
    for(const p of ps){
      const t=p.full||p
      const lineId=t.op+'@'+t.line
-     if(!lines.has(lineId))lines.set(lineId,{type:'line',id:lineId,title:lineName(t.op,t.line),op:t.op,kind:t.kind,line:t.line,groups:[]})
+     if(!lines.has(lineId))lines.set(lineId,{type:'line',id:lineId,title:lineName(t.op,t.line),op:t.op,kind:t.kind,color:t.color,textColor:t.textColor,line:t.line,groups:[]})
      const calls=[],group={t,calls}
      patterns.set(t,group)
      lines.get(lineId).groups.push({group,i:0})
@@ -28,13 +28,13 @@ function index(net){
      entries.set(src+'@'+trip,{t,call})
      if(src==='rail'&&num){
        const id=t.op+'@'+num
-       if(!numbers.has(id))numbers.set(id,{type:'number',id,title:num,op:t.op,line:t.line,kind:t.kind,groups:[]})
+       if(!numbers.has(id))numbers.set(id,{type:'number',id,title:num,op:t.op,line:t.line,kind:t.kind,color:t.color,textColor:t.textColor,groups:[]})
        numbers.get(id).groups.push({group:{t,calls:[call]},i:0})
      }
    }
  }
  const choices=map=>Array.from(map.values(),({groups,...row})=>row)
-   .sort((a,b)=>Number(!!a.external)-Number(!!b.external)||natural.compare(a.title,b.title))
+   .sort((a,b)=>natural.compare(a.title,b.title))
  const result={entries,types:{stop:stops,line:lines,number:numbers},choices:{line:choices(lines),stop:choices(stops),number:choices(numbers)}}
  indexes.set(net,result)
  return result
@@ -63,7 +63,7 @@ export function departures(net,{type,id,date},live={}){
      if(!calendar.includes(serviceDate))continue
      const run=materializeRun(t,calendar,base,trip,num,serviceDate,live,-n*86400)
      if(!run||run.skip[i])continue
-     rows.push({src:t.src,trip,serviceDate,num,op:t.op,line:t.line,kind:t.kind,head:t.head,
+     rows.push({src:t.src,trip,serviceDate,num,op:t.op,line:t.line,kind:t.kind,color:t.color,textColor:t.textColor,head:t.head,
        origin:t.nodes[0].name,destination:t.nodes[last].name,sequence:t.seq[i],
        plan:run.start+t.d[i],dt:run.dep[i],depLive:run.events?.[i]?.depLive,platform:t.platform[i],track:t.track[i],
        arr:run.arr[last],planArr:run.start+t.a[last],arrLive:run.events?.[last]?.arrLive,secondsShown:run.seconds,

@@ -60,14 +60,14 @@ export function network(feeds) {
    const extra=(db.extra||[]).map(([name,lat,lng,key])=>({name,lat,lng,key,src,external:true,unmapped:lat==null||lng==null,town:zone(name,src)}))
    const stride=src==='rail'?7:5
    const ps=patterns.map(([route,head,shape,list])=>{
-     let [op,line,kind]=routes[route],nodes=[],a=[],d=[],f=[],seq=[],platform=[],track=[],km=[0]
+     let [op,line,kind,color,textColor]=routes[route],nodes=[],a=[],d=[],f=[],seq=[],platform=[],track=[],km=[0]
      for(let j=0;j<list.length;j+=stride){
        const stop=list[j]<0?extra[-list[j]-1]:local[list[j]]
        if(j)km.push(km.at(-1)+(nodes.at(-1).unmapped||stop.unmapped?0:distance(nodes.at(-1),stop)))
        nodes.push(stop);a.push(list[j+1]);d.push(list[j+2]);f.push(list[j+3]);seq.push(list[j+4])
        platform.push(stride===7?list[j+5]:'');track.push(stride===7?list[j+6]:'')
      }
-     const t={src,route,head,nodes,a,d,f,seq,platform,track,km,op,line,kind,geo:shapes[shape]}
+     const t={src,route,head,nodes,a,d,f,seq,platform,track,km,op,line,kind,color,textColor,geo:shapes[shape]}
      if(!extra.length||!nodes.some(s=>s.external))return t
      const included=nodes.flatMap((s,i)=>s.external?[]:[i])
      const regional={...t,full:t,included}
@@ -186,7 +186,7 @@ function segments(run,i,j) {
 }
 export function rideLeg(run,i=0,j=run.t.nodes.length-1){
  const t=run.t,stops=segments(run,i,j)
- return {kind:t.kind,op:t.op,line:t.line,head:t.head,num:run.num,trip:run.trip,serviceDate:run.date,
+ return {kind:t.kind,op:t.op,line:t.line,color:t.color,textColor:t.textColor,head:t.head,num:run.num,trip:run.trip,serviceDate:run.date,
    secondsShown:run.seconds,live:stops.some((s,k)=>k>0&&s.arrLive||k<stops.length-1&&s.depLive),
    stops,from:stops[0],to:stops.at(-1),dt:run.dep[i],arr:run.arr[j],plan:run.start+t.d[i],...sliceShape(t,i,j)}
 }
@@ -352,6 +352,7 @@ function single(net,query,live,shared){
  const dist=net.stops.map(s=>distance(s,to)), maxWalk=o.walk*60, delayLimit=o.maxWait?o.maxWait*60:Infinity
  const init={arr:o.start,step:0,walk:0,reverse:0,metres:0,moving:0,tight:0,penalty:0,hops:0}
  let previewed=false
+ const sent=new Set()
  let states=[init],found=[],directFound=[],first=access(net,from,false,o),best=Infinity
  function complete(tail,end){
    const arr=tail.arr+end.seconds,walk=tail.walk+(end.kind==='walk'?end.seconds:0),changes=Math.max(0,tail.step-1)
@@ -378,11 +379,12 @@ function single(net,query,live,shared){
    r.score=durationScore(r,o)+(extreme?0:Math.min(2,preferred)*3)
    // Only send complete journeys with verified access and transfers. In
    // particular, don't expose a connection based on a straight-line shortcut.
-   if(!previewed&&o.onFirst&&!end.estimate){
+   if(o.onFirst&&(!previewed||o.stream&&sent.size<4)&&!end.estimate&&!sent.has(uid)){
      let ready=true
      for(let p=tail;p.run;p=p.prev)if(p.link.estimate){ready=false;break}
-     const first=ready?output(r,o):null
+     const first=ready?output(r,earlier?{...o,start:departure}:o):null
      if(first&&(!o.maxKm||first.km<=o.maxKm)){
+       sent.add(uid)
        previewed=true
        o.onFirst(first,[...active])
      }

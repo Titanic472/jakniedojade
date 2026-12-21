@@ -1,10 +1,11 @@
 'use client'
 import React,{useEffect,useRef,useState,useMemo} from 'react'
-import {ArrowLeft,ArrowRight,CalendarDays,ChevronRight,Clock3,LoaderCircle,Map as MapIcon,MapPin,Search,TrainFront,X} from 'lucide-react'
+import {Star,ArrowLeft,ArrowRight,CalendarDays,ChevronRight,Clock3,LoaderCircle,Map as MapIcon,MapPin,Search,TrainFront,X} from 'lucide-react'
 import {Badge,StopTimes,EventTime,Sheet,at,day,iso,operators,sec} from './ui'
 import {matchChoices,rideId} from '../public/timetable.js'
 import {clean} from '../public/engine.js'
 import {lineName} from '../public/vehicles.js'
+import {read,save} from './preferences'
 
 const empty={line:[],stop:[],number:[]}
 const tabs={line:'Linia',stop:'Przystanek',number:'Pociąg'}
@@ -12,6 +13,17 @@ const placeholder={line:'Numer linii, np. 168, M32, SKM S1',stop:'Nazwa przystan
 const operator=op=>op==='rail'?'Stacja kolejowa':operators[op]||op
 const title=row=>row.type==='number'?lineName(row.op,row.line)+' · '+row.title:row.title
 export function useSchedule(worker,ready){
+ const [favorites,F]=useState(new Set()),[saveFailed,failed]=useState(false)
+ useEffect(()=>{
+   const stored=read('board-favorites')
+   if(Array.isArray(stored))F(new Set(stored.filter(k=>typeof k==='string')))
+ },[])
+ function toggle(row){
+   const key=row.type+':'+row.id,next=new Set(favorites)
+   if(next.has(key))next.delete(key)
+   else next.add(key)
+   F(next);failed(!save('board-favorites',[...next]))
+ }
  const [active,setActive]=useState(false),[selection,select]=useState(null)
  const [query,Q]=useState({type:'line',text:'',choice:null,date:'',filter:'',from:'',limit:50})
  const [choices,C]=useState(null),[rows,R]=useState(null),[course,L]=useState(null)
@@ -65,19 +77,28 @@ export function useSchedule(worker,ready){
  }
  const leg=mapped&&course?.stops?course:null
  const route=useMemo(()=>leg?{uid:rideId(leg),legs:[leg],course:true}:null,[leg])
- return {view,active,open,back,close,choose,receive,query,edit,choices,rows,course,route,selection,
+ return {favorites,toggle,saveFailed,view,active,open,back,close,choose,receive,query,edit,choices,rows,course,route,selection,
    showMap:()=>select(prev=>({...prev,modal:false}))}
 }
 
 function Waiting(){return <p className="scheduleHint" role="status"><LoaderCircle size={18} className="spin"/>Wczytuję rozkład…</p>}
-function Choice({row,choose}){
+function Favorite({row,s}){
+ if(row.type==='number')return null
+ const saved=s.favorites.has(row.type+':'+row.id)
+ const action=saved?'Usuń z ulubionych':'Dodaj do ulubionych'
+ return <button className="boardStar" title={action} aria-pressed={saved}
+  aria-label={action+' · '+row.title+' · '+operator(row.op)} onClick={()=>s.toggle(row)}>
+   <Star size={21} fill={saved?'var(--main)':'none'}/>
+ </button>
+}
+function Choice({row,choose,s}){
  const Icon=row.op==='rail'?TrainFront:MapPin
- return <button className="boardChoice" onClick={()=>choose(row)}>
+ return <div className="choiceRow"><button className="boardChoice" onClick={()=>choose(row)}>
    {row.type==='stop'?<Icon size={20}/>:<Badge l={row}/>}
    <span>{row.type==='stop'?<b>{row.title}</b>:row.type==='number'?<b>{row.title}</b>:null}
     <small>{operator(row.op)}{row.town&&!row.title.includes(row.town)?' · '+row.town:''}</small></span>
    <ChevronRight size={17}/>
- </button>
+ </button><Favorite row={row} s={s}/></div>
 }
 function Departure({row,station,open}){
  const seconds=row.secondsShown?'always':false
@@ -95,7 +116,13 @@ function Departure({row,station,open}){
 }
 export function Board({schedule:s,today,now,open}){
  const {query:q,choices,rows,edit}=s
- const items=useMemo(()=>matchChoices((choices||empty)[q.type],q.text),[choices,q.type,q.text])
+ const items=useMemo(()=>{
+   const found=matchChoices((choices||empty)[q.type],q.text)
+   if(q.type==='number'||!s.favorites.size)return found
+   const top=[],rest=[]
+   for(const row of found)(s.favorites.has(row.type+':'+row.id)?top:rest).push(row)
+   return top.concat(rest)
+ },[choices,q.type,q.text,s.favorites])
  const filtered=useMemo(()=>{
    const words=clean(q.filter).split(' ')
    return (rows||[]).filter(r=>{
@@ -114,13 +141,14 @@ export function Board({schedule:s,today,now,open}){
     <label><CalendarDays size={18}/><input aria-label="Dzień rozkładu" type="date" value={q.date?iso(q.date):''} onChange={e=>edit({date:e.target.value.replaceAll('-',''),from:''})}/></label>
     <button onClick={()=>edit({date:today,from:''})}>Dzisiaj</button>
   </div>
+  {s.saveFailed&&<p role="status" className="note">Ulubione są dostępne tylko w tej karcie. Przeglądarka zablokowała zapis.</p>}
   {!q.choice?<div>
     <div className="boardSearch"><Search size={18}/><input aria-label={placeholder[q.type]} placeholder={placeholder[q.type]} value={q.text} onChange={e=>edit({text:e.target.value})} onKeyDown={e=>{if(e.key==='Enter'&&items.length)choose(items[0])}}/>
       {q.text&&<button aria-label="Wyczyść wyszukiwanie" onClick={()=>edit({text:''})}><X size={17}/></button>}</div>
     {choices===false?<p className="scheduleHint">Nie udało się otworzyć rozkładów.</p>:!choices?<Waiting/>:!items.length?<p className="scheduleHint">Brak wyników. Spróbuj krótszej nazwy.</p>:
-     items.slice(0,q.limit).map(row=><Choice key={row.id} row={row} choose={choose}/>)}
+     items.slice(0,q.limit).map(row=><Choice key={row.id} row={row} choose={choose} s={s}/>)}
   </div>:<>
-    <button className="boardPicked" onClick={()=>choose(null)}><ArrowLeft size={17}/><span><b>{title(q.choice)}</b><small>{operator(q.choice.op)}</small></span><span>Zmień</span></button>
+    <div className="pickedRow"><button className="boardPicked" onClick={()=>choose(null)}><ArrowLeft size={17}/><span><b>{title(q.choice)}</b><small>{operator(q.choice.op)}</small></span><span>Zmień</span></button><Favorite row={q.choice} s={s}/></div>
     <div className="boardFilter">
      <div className="boardSearch"><Search size={16}/><input aria-label="Filtruj odjazdy" placeholder={station?'Linia lub kierunek':'Kierunek lub numer'} value={q.filter} onChange={e=>edit({filter:e.target.value})}/></div>
      <label><Clock3 size={16}/><input type="time" aria-label="Od godziny" value={q.from} onChange={e=>edit({from:e.target.value})}/></label>

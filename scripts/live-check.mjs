@@ -3,9 +3,9 @@ import {readFileSync} from 'node:fs'
 import {decode,gdynia} from '../public/realtime.js'
 import {vehicleFields,vehicleInfo} from '../public/vehicles.js'
 import {net} from './probe.mjs'
-const t=1797288159
+const t=1797892959
 const loc={latitude:54.51971,longitude:18.53621,speed:0}
-const trip={trip_id:'10710_511_2319_79a915',start_time:'23:19:00',start_date:'20261214',route_id:'10710'}
+const trip={trip_id:'10710_511_2319_79a915',start_time:'23:19:00',start_date:'20261221',route_id:'10710'}
 const vehicle={trip,position:loc,current_stop_sequence:19,current_status:'IN_TRANSIT_TO',timestamp:t,stop_id:'35170',vehicle:{id:'3093'}}
 const update={trip,stop_time_update:[{stop_id:'35170',arrival:{delay:72}}]}
 const data={header:{timestamp:t},entity:[{vehicle},{trip_update:update}]}

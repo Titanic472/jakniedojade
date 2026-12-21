@@ -1,3 +1,11 @@
+# JAKNIE v13
+
+- Lista połączeń rośnie w miarę sprawdzania kolejnych tras. Przy pustej liście można szukać także późniejszych odjazdów.
+- Linie korzystają z kolorów GTFS. Na mapie do minuty opóźnienia pojazdy pozostają zielone, następnie kolor zmienia się płynnie. Poprawiono opisy przedziałów.
+- Ulubione linie i przystanki trafiają na górę rozkładów i zostają w przeglądarce po odświeżeniu.
+- Mapa pokazuje pozycję i dokładność GPS po udzieleniu zgody. Śledzenie uwzględnia ruch, czasy przejazdu, przystanki i dostępne pozycje pojazdów przy wyborze miejsca, z którego szuka alternatyw.
+- Odświeżono dołączone dane ZTM, ZKM, MZK Wejherowo i kolei.
+
 # JAKNIE v12
 
 - Opcja instalacji i instrukcje są dostępne wyłącznie w Pomocy. Przeniesiono je tam z ekranu planera. Zamknięcie Pomocy zamyka też instrukcję.

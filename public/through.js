@@ -56,7 +56,7 @@ export function viaSearch(o,section){
  const opts={...o,onFirst:null,via:[],minTime:0,minChanges:0,exclude:[],horizon:deadline}
  const part=(i,from,start)=>section({...opts,from,to:destinations[i],start,
     ...(o.roadParts?.[i]||{first:[],last:[],individual:[]}),before:i?null:o.before,after:i?null:o.after})
- let preview=o.onFirst
+ let preview=o.onFirst, sent=0
  const first=part(0,o.from,o.start)
  let states=first.list
  for(let i=1;i<destinations.length&&states.length;i++){
@@ -75,7 +75,7 @@ export function viaSearch(o,section){
        if(preview&&i===destinations.length-1&&joined.changes>=o.minChanges&&joined.total>=o.minTime*60&&
           !joined.legs.some(l=>l.estimate)&&!o.exclude?.includes(joined.uid)){
          preview(joined,first.active)
-         preview=null
+         if(!o.stream||++sent>=4)preview=null
        }
        next.push(joined)
      }

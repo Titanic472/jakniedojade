@@ -26,7 +26,7 @@ const run=(g,p={})=>({...config,from:g.stops[0],to:g.stops[2],start:0,walk:0,...
 const many=Array.from({length:15},(_,i)=>['X',1,2,600+i*5,1800+i])
 const g=toy([['A',0,1,100,600],...many,['X',1,2,680,850],['Y',1,2,600,900]])
 assert.equal(search(g,run(g)).list[0].arr,850)
-assert.equal(search(g,run(g),{ZKM:{'run16@20261215':{cancel:true}}}).list[0].arr,900)
+assert.equal(search(g,run(g),{ZKM:{'run16@20261222':{cancel:true}}}).list[0].arr,900)
 const split=toy([['A',0,1,100,600],['B',3,2,750,900],['B',3,2,910,1100]])
 const q=run(split,{walk:10})
 const path=[[54.44,18.6],[54.4404,18.602],[54.441,18.6]]

@@ -1,5 +1,9 @@
 // Feed-specific GTFS compiler, shared between the release build and the in-browser updater.
 const decoder = new TextDecoder()
+export function gtfsColor(v){
+  const hex=v?.trim()
+  return /^[a-f0-9]{6}$/i.test(hex)?'#'+hex.toUpperCase():null
+}
 function fields(s) {
   if(!s.includes('"')) return s.split(',')
   let row=[], part='', quoted=false
@@ -104,7 +108,7 @@ export async function compile(source,bytes,date) {
   await csv('routes',(r,h)=>{
     const type=+r[h.route_type], op=rail?r[h.agency_id]:source, number=r[h.route_short_name]
     const mode=type===2?(op==='IC'||op==='RJ'||op==='LEO'?'long':'train'):type===900||type===0?'tram':type===800?'trolley':'bus'
-    routes[r[h.route_id]]=[op,number,mode]
+    routes[r[h.route_id]]=[op,number,mode,gtfsColor(r[h.route_color]),gtfsColor(r[h.route_text_color])]
   })
   await csv('trips',(r,h)=>{
     const route=r[h.route_id],cal=calendars.get(r[h.service_id])
@@ -163,5 +167,5 @@ export async function compile(source,bytes,date) {
     const used=Array.from(kept.keys(),k=>extra[-1-k])
     extra.length=0;extra.push(...used)
   }
-  return {source,date,extra:rail?extra:undefined,first:dates[0],last:dates.at(-1),days,stops,routes,patterns,rides,shapes}
+  return {source,date,routeColors:true,extra:rail?extra:undefined,first:dates[0],last:dates.at(-1),days,stops,routes,patterns,rides,shapes}
 }

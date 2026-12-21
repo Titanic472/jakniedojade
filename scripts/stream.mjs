@@ -9,9 +9,9 @@ globalThis.fetch=async url=>{
 }
 globalThis.postMessage=data=>{
  const msg=structuredClone(data)
- if(msg.type==='schedule')reply=msg
+ if(msg.type==='schedule'||msg.type==='inspection')reply=msg
  if(msg.type==='ready')ready.resolve(msg)
- if(msg.type==='first'||msg.type==='results')messages.push(msg)
+ if(['first','progress','results'].includes(msg.type))messages.push(msg)
  if(msg.type==='results')done.resolve(msg)
  if(msg.type==='failed')throw Error(msg.error)
 }
@@ -27,7 +27,7 @@ function schedule(request){
 }
 const catalog=schedule({kind:'catalogue'})
 const line=catalog.line.find(l=>l.title==='SKM RE3')
-const [dep]=schedule({kind:'departures',type:'line',id:line.id,date:'20261217'})
+const [dep]=schedule({kind:'departures',type:'line',id:line.id,date:'20261222'})
 const train=schedule({kind:'course',src:dep.src,trip:dep.trip,serviceDate:dep.serviceDate})
 assert.equal(train.from.name,dep.origin)
 assert.equal(train.to.name,dep.destination)
@@ -35,13 +35,22 @@ assert.equal(train.secondsShown,dep.secondsShown)
 assert(train.stops.length>2)
 console.log('PASS worker timetable lookup, departures and full SKM course')
 const stop=name=>stops.find(s=>s.name===name)
-const base={mode:'fast',profile:'extreme',date:'20261215',start:28800,maxTime:0,walk:0,changes:5,minChanges:0,minTime:0,off:[],personal:[],via:[],from:stop('Wejherowo'),to:stop('Gdańsk Główny')}
+const base={mode:'fast',profile:'extreme',date:'20261222',start:28800,maxTime:0,walk:0,changes:5,minChanges:0,minTime:0,off:[],personal:[],via:[],from:stop('Wejherowo'),to:stop('Gdańsk Główny')}
 async function plan(id,opts,preview){
  done=Promise.withResolvers()
  messages.length=0
  onmessage({data:{id,type:'plan',o:{...base,...opts},preview}})
  await done.promise
- assert.deepEqual(messages.map(x=>x.type),preview?['first','results']:['results'])
+ assert.deepEqual(messages.filter(x=>x.type!=='progress').map(x=>x.type),preview?['first','results']:['results'])
+ if(!preview)assert.equal(messages.length,1)
+ if(preview){
+   const parts=messages.slice(0,-1),all=parts.flatMap(x=>x.list)
+   assert(parts.every((x,i)=>x.type===(i?'progress':'first')&&x.list.length&&x.list.length<=3))
+   assert.equal(new Set(all.map(r=>r.uid)).size,all.length)
+   assert(all.every(r=>!r.legs.some(l=>l.estimate)))
+   if(opts.via)assert(all.every(r=>r.viaStops[0].stay===480))
+   console.log(id,parts.length,'incremental batches,',all.length,'unique journeys')
+ }
  assert(messages.every(x=>x.id===id))
  if(preview){
    assert.equal(messages[0].list.length,1)
@@ -54,6 +63,13 @@ async function plan(id,opts,preview){
 }
 const main=await plan(1,{},true)
 assert(main.list.length>1)
+assert(messages.length>3)
+const selected=main.list[0]
+const rides=selected.legs.map(l=>l.trip?{src:l.from.src,trip:l.trip,serviceDate:l.serviceDate,first:l.from.sequence,last:l.to.sequence}:null)
+onmessage({data:{id:5,type:'inspect',rides,uid:selected.uid}})
+assert.equal(reply.uid,selected.uid)
+assert(reply.runs.every((run,i)=>!rides[i]||run.stops.length===selected.legs[i].stops.length))
+console.log('PASS tracking refresh for selected GTFS sequences')
 const earlier=await plan(2,{before:28800},false)
 assert(earlier.list.length&&earlier.list.every(r=>r.dt<28800))
 const later=await plan(3,{after:main.next},false)

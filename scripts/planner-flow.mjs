@@ -39,7 +39,7 @@ assert.equal(new Set(refreshed.list.map(r=>r.uid)).size,refreshed.list.length)
 assert.equal(refreshed.list.at(-1),results.list.at(-1))
 assert.equal(addPage(results,{list:[]}).next,null)
 const night=search(net,{...fast,start:23*3600})
-assert(night.list.some(r=>r.dt>=86400&&r.legs[0].serviceDate==='20261216'))
+assert(night.list.some(r=>r.dt>=86400&&r.legs[0].serviceDate==='20261223'))
 const blank=search(net,{...fast,date:'20280103'})
 assert(!blank.list.length&&blank.next===null)
 

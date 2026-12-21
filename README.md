@@ -16,7 +16,7 @@ Wtyczka scripts/vite/planner-pwa.ts buduje dokument offline z tym samym komponen
 
 ## Weryfikacja
 
-Uruchom node scripts/check.mjs w katalogu głównym. Regresja dotyczy wersji GTFS z grudnia 2026 i wyjazdów 15 grudnia. Opcjonalny argument wskazuje katalog z oryginalnymi odpowiedziami GTFS-RT o nazwach both, updates.pb, gdynia-tripUpdates. Uruchom node scripts/probe.mjs, aby porównać trasy i czasy wyszukiwania. Po zmianie danych wydania dobierz aktualny dzień i zaktualizuj jawne oczekiwania testów.
+Uruchom node scripts/check.mjs w katalogu głównym. Regresja dotyczy wersji GTFS z grudnia 2026 i wyjazdów 22 grudnia. Opcjonalny argument wskazuje katalog z oryginalnymi odpowiedziami GTFS-RT o nazwach both, updates.pb, gdynia-tripUpdates. Uruchom node scripts/probe.mjs, aby porównać trasy i czasy wyszukiwania. Po zmianie danych wydania dobierz aktualny dzień i zaktualizuj jawne oczekiwania testów.
 
 Dodatkowe testy uruchamiają polecenia `node scripts/timetable-check.mjs`, `node scripts/stream.mjs` i `node --import tsx scripts/times.jsx`.
 
@@ -52,9 +52,20 @@ Transport indywidualny to oszacowanie na podstawie OSRM, bez zamawiania pojazdu 
 
 Formularz zaczyna z pustymi polami i bieżącą godziną w Polsce. Do ręcznego wyboru czasu godzina aktualizuje się co minutę. Podpowiedzi pochodzą z maksymalnie 20 wyszukiwań w bieżącej przeglądarce. Wybranie mapy z pola przypisuje wskazany punkt bezpośrednio do tego pola. Dotknięcie mapy poza tym trybem otwiera wybór początku lub celu. W promieniu 18 m od przystanku używany jest najbliższy przystanek.
 
-Pierwszą kompletną trasę można otworzyć już podczas wyszukiwania. W tle planer dopełnia listę do około 30 propozycji, jeśli pozwalają na to rozkłady i filtry. Wcześniejsze i późniejsze odjazdy wczytuje się przyciskami na obu końcach listy. Każde kliknięcie wstecz sprawdza poprzednie 5 minut. Granica przesuwa się również po pustym wyniku. Przedziały łączą się bez przerw i zachowują dzień kursowania przy przejściu przez północ. W trybie najszybszym liczy się rzeczywisty moment wyjścia, z uwzględnieniem dojścia do pojazdu. Późniejsze kursy tej samej linii mają odrębne identyfikatory. Połączenia z tej samej minuty mogą rozszerzyć partię. W pozostałych trybach każda partia zachowuje własną punktację. Następna zaczyna się po najpóźniejszym wyjściu widocznym w poprzedniej. Testy poleceniem node scripts/planner-flow.mjs obejmują historię punktów, odjazdy SKM, brak powtórzeń, odświeżanie i przejście przez północ.
+Można otworzyć każdą gotową trasę podczas wyszukiwania. Worker przekazuje partie po 1–3 propozycje, gdy potwierdzi dojścia. Ostateczne uporządkowanie wyników zachowuje otwartą trasę. Gdy wynik jest pusty, przycisk późniejszych połączeń przesuwa początek wyszukiwania o 5 minut. W tle planer dopełnia listę do około 30 propozycji, jeśli pozwalają na to rozkłady i filtry. Wcześniejsze i późniejsze odjazdy wczytuje się przyciskami na obu końcach listy. Każde kliknięcie wstecz sprawdza poprzednie 5 minut. Granica przesuwa się również po pustym wyniku. Przedziały łączą się bez przerw i zachowują dzień kursowania przy przejściu przez północ. W trybie najszybszym liczy się rzeczywisty moment wyjścia, z uwzględnieniem dojścia do pojazdu. Późniejsze kursy tej samej linii mają odrębne identyfikatory. Połączenia z tej samej minuty mogą rozszerzyć partię. W pozostałych trybach każda partia zachowuje własną punktację. Następna zaczyna się po najpóźniejszym wyjściu widocznym w poprzedniej. Testy poleceniem node scripts/planner-flow.mjs obejmują historię punktów, odjazdy SKM, brak powtórzeń, odświeżanie i przejście przez północ.
+
+## Pozycja i śledzenie
+
+Po udzieleniu zgody niebieski punkt i okrąg pokazują ostatni odczyt i jego dokładność. Aktualizacja pozycji nie przesuwa mapy. Przy widocznej karcie pomiary z ostatnich dwóch minut są przechowywane w pamięci. Śledzenie nie zapisuje ich w historii. Ręczne wyszukanie podróży z bieżącej pozycji nadal zapisuje wybrany punkt w historii. Przy wyznaczaniu dojścia z lokalizacji urządzenia stosujemy tę samą usługę wyznaczania drogi co dla innych punktów.
+
+Śledzenie uwzględnia rozkład, dostępne prognozy oraz dokładność i ruch urządzenia. Pomiar starszy niż minuta lub o dokładności gorszej niż 100 m nie służy do rozpoznawania przejazdu. Odcinki między przystankami uzupełniają geometrię GTFS. W trakcie prawdopodobnej jazdy sprawdzamy alternatywy od zaplanowanego miejsca wysiadania. Dopiero powtarzające się precyzyjne odczyty z dala od trasy uzasadniają przeliczenie z GPS podczas planowego przejazdu. To ocena przybliżona. Alternatywę wybiera użytkownik.
+
+Testy `node scripts/journey.mjs` i `node scripts/stream.mjs` obejmują m.in. niepoprawne geometrie, opóźnienie, utratę przesiadki, puste wyniki, aktualizowanie częściowych list i trasy przez punkt pośredni.
 
 ## Godziny i mapa na żywo
+
+Kolory linii pochodzą z pól route_color i route_text_color. Gdy ich brak, działają kolory domyślne. Gwiazdki przy liniach i przystankach są zapisywane lokalnie i przenoszą ulubione na początek listy. Na mapie kolory pojazdów mają osobną skalę opóźnienia. Do 60 sekund etykieta pozostaje zielona, dalej przechodzi płynnie przez żółty, pomarańczowy i czerwony do bordowego.
+
 
 Rozkład i aktualizacja dotyczą osobno każdego odjazdu i przyjazdu. Przekreślona godzina to plan, a poniżej znajduje się pomiar lub prognoza przewoźnika. Zieleń wymaga informacji o punktualności. Niepotwierdzone godziny zgodne z rozkładem w kolejowych prognozach pozostają neutralne. Dla SKM wyświetlamy oznaczenie linii z rozkładu, np. SKM S1 albo SKM R31. Poszczególne linie można preferować lub wykluczyć przez wpisanie ich oznaczeń w filtrach.
 
@@ -64,7 +75,7 @@ W selektorze na mapie można wybrać wszystkie pojazdy, tylko te z trasy lub wy�
 
 ## Porównanie z Jakdojade
 
-Poniższe wyniki JAKNIE pochodzą z dołączonej migawki GTFS i testu `node scripts/arrival.mjs`. Do odtworzenia wybierz 15 grudnia 2026, czas Warszawy, profil ekstremalny, 5 przesiadek, 30 min pieszo, wszystkie linie i przewoźników, bez pojazdów indywidualnych. Porównuj te same stacje kolejowe oraz kategorie pociągów, także dalekobieżne. Test działa bez bieżących prognoz. W trakcie testów aplikacji zapisz też daty rozkładów i ewentualne opóźnienia. Kolumna Jakdojade jest przeznaczona do ręcznego uzupełnienia.
+Poniższe wyniki JAKNIE pochodzą z dołączonej migawki GTFS i testu `node scripts/arrival.mjs`. Do odtworzenia wybierz 22 grudnia 2026, czas Warszawy, profil ekstremalny, 5 przesiadek, 30 min pieszo, wszystkie linie i przewoźników, bez pojazdów indywidualnych. Porównuj te same stacje kolejowe oraz kategorie pociągów, także dalekobieżne. Test działa bez bieżących prognoz. W trakcie testów aplikacji zapisz też daty rozkładów i ewentualne opóźnienia. Kolumna Jakdojade jest przeznaczona do ręcznego uzupełnienia.
 
 | Początek | Cel | Szukaj od | Przyjazd JAKNIE | Linie | Jakdojade |
 | --- | --- | --- | --- | --- | --- |

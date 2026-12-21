@@ -106,7 +106,7 @@ globalThis.fetch=async path=>{
 await import('../dist/client/planner.js')
 const {stops}=await ready.promise
 const stop=name=>stops.find(s=>s.name===name)
-const o={mode:'fast',profile:'extreme',date:'20261215',start:28800,maxTime:0,walk:0,changes:5,minChanges:0,minTime:0,off:[],personal:[],via:[],from:stop('Wejherowo'),to:stop('Gdańsk Główny')}
+const o={mode:'fast',profile:'extreme',date:'20261222',start:28800,maxTime:0,walk:0,changes:5,minChanges:0,minTime:0,off:[],personal:[],via:[],from:stop('Wejherowo'),to:stop('Gdańsk Główny')}
 onmessage({data:{id:3,type:'plan',o}})
 const result=await trips.promise
 assert(result.list.length>0&&result.list.every(r=>!r.live))

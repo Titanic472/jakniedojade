@@ -1,11 +1,13 @@
 'use client'
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {TrainFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,ArrowLeftRight, LocateFixed, Heart, X, Search, ChevronDown, ChevronRight, CircleHelp, Info, SlidersHorizontal, RotateCcw, Navigation, MapPinned, Check, History,RefreshCw,Radio, ArrowUpDown,Zap,TriangleAlert,BellRing,LoaderCircle, Settings2, Star, Accessibility, Route, Timer, RadioTower,Database,Map as MapIcon,List,Trash2, Moon,Sun,Monitor,Plus,ArrowUp,ArrowDown,CircleCheck, LifeBuoy, ArrowLeft,PanelLeft,HelpCircle} from 'lucide-react'
+import {useLocation} from './location'
+import {assessProgress,refreshJourney,remainingPlan} from './journey'
 import CityMap from './Map'
 import {InstallHelp,OfflineNotice,usePwa} from './Pwa'
 import {useSchedule,Board,Course} from './schedules'
 import {pointKey} from './points'
-import {makePage,addPage,addEarlier,updatePage} from './results'
+import {makePage,addPage,addEarlier,updatePage,streamPage,nextStart} from './results'
 import {earlierStep} from '../public/paging.js'
 import {plusDay} from '../public/engine.js'
 import {zone,ft,at,sec,day,iso,dur,km,count,modes,titles,labels,hints,levels,operators,kinds,SymbolMode,Field,ModeSelect,Sheet,TimeSheet,Filters,Strategy,Result,Itinerary} from './ui'
@@ -33,6 +35,8 @@ export default function App(){
  const pwa=usePwa()
  const [o,O]=useState({...defaults('bad'),date:'',start:28800,end:46800,from:null,to:null}),[stops,S]=useState([]),[stats,Stats]=useState([]),[rt,RT]=useState({}),[positions,P]=useState([]),[alerts,A]=useState([]),[scope,Scope]=useState('route'),[modal,M]=useState(''),[busy,B]=useState(true),[res,R]=useState(null),[idx,I]=useState(0),[msg,Msg]=useState(''),[error,E]=useState(''),[favs,F]=useState([]),[history,H]=useState([]),[expanded,Expand]=useState(false),[loadingMore,LoadingMore]=useState(false),[focus,Focus]=useState(null),[track,T]=useState(false),[update,U]=useState(''),[request,Request]=useState(null),[details,D]=useState(false),[alt,Alt]=useState(null)
  const [theme,Theme]=useState('system')
+ const gps=useLocation(track),fleet=useRef([])
+ const [trackingHint,Hint]=useState('')
  const autoTime=useRef(true)
  useEffect(()=>{
    const layer=read('vehicles')
@@ -59,6 +63,8 @@ export default function App(){
  current.current={o,res,idx,track,scope,details,schedule:schedule.view}
  const date=clock(),r=res?.list[idx],fav=favs.some(f=>identity(f)===identity(o))
  const earlierEnd=res?.earlierCursor??o.start
+ const laterStart=res?nextStart(res,o.start):null
+ const canGoLater=laterStart!=null&&(o.mode!=='move'||o.openEnd||laterStart<prepare(o).end)
  const range=end=>{
    const begin=end-earlierStep
    const prefix=begin<0?day(plusDay(o.date,Math.floor(begin/86400))).slice(0,5)+' · ':''
@@ -166,9 +172,12 @@ export default function App(){
    const normalized=prepare(form)
    const old=current.current
    const sameStart=pointKey(form.from)===pointKey(old.o.from)
-   const selected=page||(quiet&&sameStart?old.res?.list[old.idx]:null)
+   const selected=page||(!monitor&&quiet&&sameStart?old.res?.list[old.idx]:null)
    const before=append==='earlier'?(old.res.earlierCursor??form.start):append?null:selected?.before??null
-   const after=append&&append!=='earlier'?old.res?.next:append?null:selected?.after??null
+   const forward=append&&append!=='earlier'?nextStart(old.res,form.start):null
+   const after=forward!=null?forward-1:append?null:selected?.after??null
+   if(forward!=null&&old.res.next==null)normalized.start=forward
+   else if(after!=null&&old.res?.laterCursor!=null)normalized.start=old.res.laterCursor
    if(quiet&&pagePending.current&&!append)return
    if(after!=null)normalized.after=after
    if(before!=null)normalized.before=before
@@ -182,16 +191,16 @@ export default function App(){
       save('history',arr);H(arr)
     }
    }
-   qref.current={form,keep,quiet,monitor,append,after,before,pending:true}
-   worker.current.postMessage({type:'plan',id:++seq.current,o:normalized,preview:!quiet})
+   qref.current={form,keep,quiet,monitor,append,after,before,pending:true,base:append?old.res:null}
+   worker.current.postMessage({type:'plan',id:++seq.current,o:normalized,preview:!quiet||!!append})
    if(!quiet&&form.date===clock().date)worker.current.postMessage({type:'live'})
  }
  function more(direction){
    const latest=current.current
    const earlier=direction==='earlier'
    if(!latest.res||latest.res.partial||latest.details&&direction!=='background')return
-   if(pagePending.current&&!(earlier&&pagePending.current==='background'))return
-   if(!earlier&&latest.res.next==null)return
+   if(pagePending.current&&!(earlier&&pagePending.current==='background'&&!qref.current?.incoming?.length))return
+   if(!earlier&&nextStart(latest.res,latest.o.start)==null)return
    pagePending.current=direction;LoadingMore(direction)
    submit(latest.o,false,true,false,direction)
  }
@@ -200,7 +209,7 @@ export default function App(){
    if(refreshDue.current||check.current){
      const force=check.current
      refreshDue.current=false;check.current=false
-     if(force)submit(current.current.o,false,true)
+     if(force&&!track)submit(current.current.o,false,true)
      else monitorFresh()
      if(qref.current?.pending)return
    }
@@ -225,17 +234,17 @@ export default function App(){
      }
    })
  }
- function monitorFresh(){
+ function monitorFresh(inspection=null){
    const {o,res,track,idx}=current.current
    const c=clock()
-   if(!qref.current)return
+   if(!qref.current||inspection&&(!track||inspection.id!==seq.current||inspection.uid!==res?.list[idx]?.uid))return
    const offset=o.date===c.date?0:plusDay(o.date,1)===c.date?86400:plusDay(o.date,-1)===c.date?-86400:null
    if(offset==null)return
    if(pagePending.current||qref.current.pending){refreshDue.current=true;return}
-   if(!res)return
-   c.start+=offset
+   if(!res?.list.length||track&&document.hidden)return
+   c.start+=offset+new Date().getSeconds()
    refreshPages.current=[]
-   if(!track&&res.list.length){
+   if(!track){
      // Recalculate all loaded pages with active or previously live trips.
      // Take the selected page first and keep the other cards usable meanwhile.
      const seen=new Set()
@@ -249,16 +258,39 @@ export default function App(){
      if(refreshPages.current.length)submit(o,false,true,false,false,refreshPages.current.shift())
      return
    }
-   if(o.start>c.start+10800)return
-   let form=o
-   if(track&&res.list[idx]){
-    const ride=res.list[idx].legs.find(l=>l.trip&&l.arr>c.start)
-    if(ride&&ride.dt<c.start)form={...o,from:ride.to,start:ride.arr+60*(o.transfer?.global??(o.profile==='extreme'?0:1)),mode:'fast',via:(o.via||[]).filter((_,i)=>res.list[idx].viaStops?.[i]?.arr>ride.arr),profile:o.mode==='fast'?o.profile:'balanced',minTime:0,minChanges:0,maxTime:0}
-    else if(c.start>o.start)form={...o,start:c.start}
-    if(pointKey(form.from)===pointKey(o.to))return
+   const previous=res.list[idx]
+   if(!previous||previous.dt>c.start+10800)return
+   if(!inspection){
+     const rides=previous.legs.map(l=>l.trip?{src:l.from.src,trip:l.trip,serviceDate:l.serviceDate,first:l.from.sequence,last:l.to.sequence}:null)
+     worker.current.postMessage({type:'inspect',id:seq.current,uid:previous.uid,rides})
+     return
    }
-   submit(form,false,true,track)
+   const {route,invalid}=refreshJourney(previous,inspection.runs)
+   const state=assessProgress(route,c.start,route.dt-c.start>900?[]:gps.samples.current,fleet.current)
+   const form=remainingPlan(o,route,c.start,state)
+   const hint={
+     schedule:'Sprawdzam rozkład i dostępne dane na żywo.',
+     vehicle:'Twoja lokalizacja pasuje do pojazdu na trasie.',
+     riding:'Prawdopodobnie jedziesz wybranym kursem.',
+     possible:'Jesteś w pobliżu zaplanowanej trasy.',
+     uncertain:'Trudno ustalić pozycję. Trzymam się wybranej trasy.',
+     moving:'Jesteś w ruchu. Poczekam z propozycją dojścia.',
+     waiting:'Jesteś przy przystanku odjazdu.',
+     missed:'Pojazd jest już dalej, a GPS nadal wskazuje przystanek odjazdu. Sprawdzam kolejne kursy.',
+     transfer:'Sprawdzam przesiadki od miejsca wysiadania.',
+     walking:'Sprawdzam połączenia z Twojej lokalizacji.',
+     away:'Jesteś poza trasą. Sprawdzam inne połączenia.',
+     arrived:'Jesteś blisko celu.'
+   }[state.kind]
+   Hint((invalid?'Przejazd lub przesiadka mogą być niemożliwe. ':'')+hint+
+     (state.ride&&form?' Dalsze połączenia sprawdzam od przystanku '+state.ride.to.name+'.':''))
+   if(!invalid)R(prev=>prev&&({...prev,list:prev.list.map(r=>r.uid===route.uid?route:r)}))
+   if(!form){Alt(null);return}
+   submit(form,false,true,{uid:previous.uid,invalid:invalid||state.kind==='missed',arrival:route.arr,away:state.kind==='away'})
  }
+ useEffect(()=>{
+   if(track)monitorFresh()
+ },[track,!!gps.fix])
  useEffect(()=>{
   let w=new Worker('/planner.js',{type:'module'});worker.current=w
   O(initial());H(read('history'));F(read('favorites'))
@@ -284,42 +316,61 @@ export default function App(){
     if(d.type==='updated'){
       Stats(d.stats);U('')
       if(d.force)note(d.stats.some(x=>x.error)?'Nie wszystkie źródła odpowiedziały. Sprawdź daty ważności.':'Rozkłady sprawdzone.')
-      if(check.current&&qref.current&&!pagePending.current&&!qref.current.pending){check.current=false;submit(current.current.o,false,true)}
+      if(check.current&&qref.current&&!pagePending.current&&!qref.current.pending){check.current=false;if(current.current.track)monitorFresh();else submit(current.current.o,false,true)}
     }
-    if(d.type==='rt'){P(d.vehicles);RT(d.status);if(d.done)monitorFresh()}
+    if(d.type==='inspection')monitorFresh(d)
+    if(d.type==='rt'){fleet.current=d.vehicles;P(d.vehicles);RT(d.status);if(d.done)monitorFresh()}
     if(d.type==='alerts')A(d.alerts)
     if(d.type==='failed'&&(!d.id||d.id===seq.current))fail()
     if(d.type==='streets'&&d.id===seq.current)Street(d.n)
-    if(d.type==='first'&&d.id===seq.current&&qref.current?.pending&&!qref.current.quiet){
-      R({...makePage(d),partial:true});I(0);scrollToResults()
+    if((d.type==='first'||d.type==='progress')&&d.id===seq.current&&qref.current?.pending){
+      const job=qref.current,old=current.current
+      if(job.quiet&&!job.append)return
+      const next=streamPage(job,d)
+      if(!next)return
+      const chosen=old.res?.list[old.idx]?.uid
+      I(Math.max(0,next.list.findIndex(x=>x.uid===chosen)))
+      R(next)
+      if(!job.append&&d.type==='first')scrollToResults()
     }
     if(d.type==='results'&&d.id===seq.current){
       qref.current.pending=false
-      const {form,keep,quiet,monitor,append,after,before}=qref.current,old=current.current
+      const {form,keep,quiet,monitor,append,after,before,base}=qref.current,old=current.current
       B(false)
       if(append){
          if(old.res){
            const earlier=append==='earlier'
-           const updated=earlier?addEarlier(old.res,d,before):addPage(old.res,d)
-           if(earlier&&updated.list.length>old.res.list.length&&panel.current&&!old.details){
-             anchor.current=updated.list.length-old.res.list.length
+           const updated=earlier?addEarlier(base,d,before):addPage(base,d,after)
+           const opened=old.res.list[old.idx]
+           if(old.details&&opened&&!updated.list.some(x=>x.uid===opened.uid)){
+             updated.list.splice(earlier?0:updated.list.length,0,opened)
            }
-           I(Math.max(0,updated.list.findIndex(x=>x.uid===old.res.list[old.idx]?.uid)))
+           if(earlier&&updated.list.length>base.list.length&&panel.current&&!old.details){
+             anchor.current=updated.list.length-base.list.length
+           }
+           I(Math.max(0,updated.list.findIndex(x=>x.uid===opened?.uid)))
            R({...updated,retry:false})
          }
          clearPending()
          return
       }
-      if(monitor&&old.track&&old.res?.list[old.idx]){
-       const previous=old.res.list[old.idx],updated=d.list.find(x=>similar(x,previous))
-       if(!updated||updated.arr!==previous.arr||d.list.some(x=>x.arr<previous.arr&&x.dt>=previous.dt)){
-         Alt({data:makePage(d),form,invalid:!updated});return
-       }
+      if(monitor){
+       if(!old.track||old.res?.list[old.idx]?.uid!==monitor.uid)return
+       const data=makePage(d)
+       data.list.sort((a,b)=>a.arr-b.arr||a.changes-b.changes)
+       const best=data.list[0]
+       // A search from a transfer point has different journey IDs by design.
+       // Only the inspection can confirm a cancelled run or a missed change.
+       if(best&&(monitor.invalid||monitor.away||best.arr<monitor.arrival)){
+         Alt({data,form,invalid:monitor.invalid,away:monitor.away})
+       }else Alt(null)
+       return
       }
       const result=quiet&&old.res?updatePage(old.res,d,after,before):makePage(d)
-      if(old.details&&old.res?.partial&&!result.list.some(x=>x.uid===old.res.list[0].uid)){
-        // The first verified journey can fall outside the final ranked batch.
-        result.list.unshift(old.res.list[0])
+      const opened=old.res?.list[old.idx]
+      if(old.details&&old.res?.partial&&opened&&!result.list.some(x=>x.uid===opened.uid)){
+        // Keep the exact verified journey opened during streaming.
+        result.list.splice(old.idx,0,opened)
       }
       const selected=(quiet||old.details)&&old.res?.list[old.idx]?result.list.findIndex(x=>similar(x,old.res.list[old.idx])):result.list.findIndex(x=>x.recommended)
       I(Math.max(0,selected));R(result)
@@ -348,10 +399,13 @@ export default function App(){
  function locate(which='from',rescue=false){
    note('Ustalam Twoją pozycję…')
    if(!navigator.geolocation){note('Lokalizacja niedostępna. Wskaż punkt na mapie.');return}
-   navigator.geolocation.getCurrentPosition(({coords})=>{
+   navigator.geolocation.getCurrentPosition(position=>{
+     gps.accept(position)
+     const {coords}=position
      const p={name:'Moja lokalizacja',src:'point',key:coords.latitude+','+coords.longitude,lat:coords.latitude,lng:coords.longitude}
      if(p.lat<54.06||p.lat>54.83||p.lng<17.73||p.lng>19.05){note('Poza obszarem wyszukiwania. Wybierz punkt w regionie.');return}
      Msg('')
+     if(which==='map'){Focus(p);return}
      if(rescue){const now=clock(),f={...o,...stored(now.start,'fast',o),from:p,...now};if(!f.to){change(f);note('Podaj cel podróży.')}else submit(f,true)}
      else{change(setPoint(o,which,p));Focus(p)}
    },()=>note('Brak dostępu do GPS. Wybierz punkt ręcznie na mapie.'),{timeout:10000,maximumAge:20000})
@@ -374,7 +428,7 @@ export default function App(){
    }
    Request(null);Expand(false)
  }
- function setTrack(b){refreshPages.current=[];T(b);Alt(null);if(b){worker.current.postMessage({type:'live',force:true});note(o.date===date.date?'Śledzenie działa, gdy karta jest otwarta.':'Sprawdzanie połączenia rozpocznie się w dniu podróży.')}}
+ function setTrack(b){refreshPages.current=[];Hint('');T(b);Alt(null);if(b){worker.current.postMessage({type:'live',force:true});note(o.date===date.date?'Śledzenie działa, gdy karta jest otwarta.':'Sprawdzanie połączenia rozpocznie się w dniu podróży.')}}
  return <main className={'view-'+view+(expanded?' fullMap':'')}>
   <header><button className="brand" onClick={edit} aria-label="JAKNIE – planer"><img src="/favicon.svg" alt="" width="43" height="43"/><span>JAKNIE</span></button>
    <div className="region"><MapPin size={18}/>Trójmiasto i okolice</div>
@@ -386,7 +440,7 @@ export default function App(){
     {schedule.view==='course'?<Course schedule={schedule} onFocus={focusPoint} back={scheduleBack}/>:
      schedule.view==='board'?<Board schedule={schedule} today={date.date} now={date.start} open={openCourse}/>:
      details&&r?<div className="detailWrap"><div className="between back"><button onClick={backToList}><ArrowLeft size={18}/>Wszystkie trasy</button><button aria-label="Zamknij szczegóły" onClick={backToList}><X size={20}/></button></div><h2>Szczegóły podróży</h2>
-    <Itinerary r={r} o={prepare(o)} track={track} setTrack={setTrack} onFocus={focusPoint} onCourse={l=>openCourse(l,true)} save={setFav} fav={fav}/></div>:
+    <Itinerary trackingHint={trackingHint} r={r} o={prepare(o)} track={track} setTrack={setTrack} onFocus={focusPoint} onCourse={l=>openCourse(l,true)} save={setFav} fav={fav}/></div>:
     <>
      {res&&<div className="phoneJourney">
         <button onClick={edit} aria-label="Zmień wyszukiwanie"><ArrowLeft size={22}/></button>
@@ -425,7 +479,7 @@ export default function App(){
       {missing.length>0&&<button className="alert" onClick={()=>M('data')}><TriangleAlert size={18}/>Brak rozkładu na ten dzień · {missing.map(x=>sources[x.src]).join(', ')}</button>}
       {res.roadFailed&&<p className="note">Część tras drogowych jest niedostępna.</p>}
       {!res.partial&&<div className="later earlier" aria-live="polite">
-       <button disabled={!!loadingMore&&loadingMore!=='background'} onClick={()=>more('earlier')}>
+       <button disabled={!!loadingMore&&(loadingMore!=='background'||!!qref.current?.incoming?.length)} onClick={()=>more('earlier')}>
         {loadingMore==='earlier'?<LoaderCircle className="spin" size={19}/>:<ArrowUp size={18}/>}
         {loadingMore==='earlier'?'Szukam wcześniejszych odjazdów…':'Pokaż wcześniejsze połączenia'}
         {loadingMore!=='earlier'&&<small>{range(earlierEnd)}</small>}
@@ -433,24 +487,24 @@ export default function App(){
        {res.emptyEarlier&&loadingMore!=='earlier'&&<span>Brak połączeń w przedziale {range(earlierEnd+earlierStep)}.</span>}
       </div>}
       {res.list.map((x,i)=><Result key={x.uid} r={x} o={prepare(o)} selected={idx===i} open={()=>showDetail(i)}/>)}
-      {r&&<div className="later" aria-live="polite">
+      <div className="later" aria-live="polite">
        {res.partial||loadingMore==='background'?<span><LoaderCircle className="spin" size={18}/> Szukam kolejnych tras…</span>:
-        res.next!=null?<button disabled={!!loadingMore} onClick={()=>more('later')}>{loadingMore==='later'?<LoaderCircle className="spin" size={19}/>:<ArrowDown size={18}/>}{loadingMore==='later'?'Szukam późniejszych odjazdów…':'Pokaż późniejsze połączenia'}</button>:
+        canGoLater?<button disabled={!!loadingMore} onClick={()=>more('later')}>{loadingMore==='later'?<LoaderCircle className="spin" size={19}/>:<ArrowDown size={18}/>}{loadingMore==='later'?'Szukam późniejszych odjazdów…':'Pokaż późniejsze połączenia'}{res.next==null&&!loadingMore&&<small>od {laterStart>=86400?day(plusDay(o.date,Math.floor(laterStart/86400))).slice(0,5)+' · ':''}{at(laterStart)}</small>}</button>:
         <span>To już wszystkie znalezione trasy w tym przedziale.</span>}
-      </div>}
-      {!r&&<div className="empty"><Route size={36}/><b>{o.mode==='bad'?'Nawet naokoło się nie da.':o.mode==='move'?'W tym oknie czasowym jest za ciasno.':'Nie znaleźliśmy pasującego kursu.'}</b><p>Spróbuj zmienić czas podróży lub wybrać więcej przewoźników.</p><button onClick={()=>M('filters')}>Zmień filtry</button></div>}
+      </div>
+      {!r&&!loadingMore&&<div className="empty"><Route size={36}/><b>{o.mode==='bad'?'Nawet naokoło się nie da.':o.mode==='move'?'W tym oknie czasowym jest za ciasno.':'Nie znaleźliśmy pasującego kursu.'}</b><p>Spróbuj zmienić czas podróży lub wybrać więcej przewoźników.</p><button onClick={()=>M('filters')}>Zmień filtry</button></div>}
       <button className="sourceFoot" onClick={()=>M('data')}><Info size={16}/>Dane, aktualność i ograniczenia</button>
      </div>}
     </>}
    </aside>
-   <CityMap route={mapRoute} via={replaceMap?noVia:via} from={mapFrom} to={mapTo} timetable={!!schedule.view} onVehicle={openCourse} stops={stops} positions={positions} view={view} expanded={expanded}
+   <CityMap userPosition={gps.fix} route={mapRoute} via={replaceMap?noVia:via} from={mapFrom} to={mapTo} timetable={!!schedule.view} onVehicle={openCourse} stops={stops} positions={positions} view={view} expanded={expanded}
       onExpand={()=>Expand(!expanded)} onBack={schedule.view?scheduleBack:backToList} scope={scope}
       onScope={value=>{
         Scope(value);save('vehicles',value)
         if(value!=='off')worker.current.postMessage({type:'live',force:true})
       }}
       pin={pin} pinSet={Pin} onPick={pick} request={request} focus={focus} locate={which=>locate(which)}/>
-   {alt&&<div className="alternative shadow"><b>{alt.invalid?'Sprawdź zmieniony plan':'Zmiana czasu przejazdu'}</b><p>{alt.data.list[0]?'Nowa propozycja od '+alt.form.from.name+' · przyjazd '+at(alt.data.list[0].arr):'Nie znaleziono alternatyw.'}</p><button onClick={()=>{schedule.close();O(alt.form);R(alt.data);I(0);D(false);T(false);Alt(null);Expand(false)}}>Zobacz wyniki</button><button onClick={()=>Alt(null)}>Zamknij</button></div>}
+   {alt&&<div className="alternative shadow"><b>{alt.invalid?'Sprawdź zmieniony plan':alt.away?'Inna trasa z Twojej lokalizacji':'Możesz dotrzeć wcześniej'}</b><p>{alt.data.list[0]?'Nowa propozycja od '+alt.form.from.name+' · przyjazd '+at(alt.data.list[0].arr):'Nie znaleziono alternatyw.'}</p><button onClick={()=>{schedule.close();seq.current++;qref.current={form:alt.form,pending:false};O(alt.form);R(alt.data);I(0);D(false);T(false);Alt(null);Expand(false)}}>Zobacz wyniki</button><button onClick={()=>Alt(null)}>Zamknij</button></div>}
   </div>
   {schedule.selection?.modal&&<Course schedule={schedule}/>}
   {msg&&<div role="status" className="toast">{msg}</div>}
@@ -468,9 +522,10 @@ export default function App(){
   {modal==='help'&&<Sheet title="Podróżuj, jak Ci się nie śniło." close={close}>{modes.map((k,i)=><div key={k} className="tip"><SymbolMode i={i}/><div><b>{titles[i]}</b><p>{hints[i]}</p></div></div>)}
    <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Przyciskiem nad listą sprawdzisz poprzednie 5 minut, a pod listą znajdziesz późniejsze odjazdy.</p><p>Ekstremalnie szybki wariant dopuszcza przesiadkę bez zapasu na tym samym przystanku lub peronie. Przy zmianie peronu domyślnie liczymy 2 minuty. Na innym przystanku uwzględniamy dystans i Twoje tempo. Sprawdź ryzyko przed wyjściem.</p>
    <h3>Cały kurs i odjazdy</h3>
-   <p>Dotknij numeru linii w szczegółach podróży albo pojazdu na mapie. W rozkładach jazdy możesz też sprawdzić odjazdy z przystanku lub wyszukać pociąg po numerze i nazwie.</p>
+   <p>Dotknij numeru linii w szczegółach podróży albo pojazdu na mapie. W rozkładach jazdy możesz też sprawdzić odjazdy z przystanku lub wyszukać pociąg po numerze i nazwie. Gwiazdka przypina linię lub przystanek na górze listy na tym urządzeniu.</p>
+   <details><summary>Moja pozycja i śledzenie podróży</summary><p>Niebieska kropka pokazuje Twoją pozycję, a obwódka określa dokładność pomiaru. Podczas śledzenia porównujemy położenie, tempo ruchu i czasy przejazdu. Gdy prawdopodobnie jedziesz, szukamy przesiadek od planowanego przystanku wysiadania. W razie wątpliwości sprawdź miejsce startu proponowanej trasy.</p><p>Śledzenie działa w widocznej karcie. Bez dostępu do lokalizacji korzystamy z rozkładów i dostępnych prognoz. Historia odczytów GPS pozostaje w pamięci karty do dwóch minut. Przy wytyczaniu dojścia z Twojej pozycji przekazujemy jej współrzędne usłudze wyznaczania drogi.</p></details>
    <details><summary>Kolory pojazdów</summary><div className="toneKey">
-    {Object.entries({punctual:'Punktualnie',yellow:'Opóźnienie do 5 min',orange:'Powyżej 5 do 10 min',red:'Powyżej 10 do 20 min',maroon:'Powyżej 20 min',early:'Przed czasem',unknown:'Brak danych o opóźnieniu',inactive:'Poza wybraną trasą lub bez dopasowania'}).map(([tone,label])=><div key={tone}><span className="veh"><span data-tone={tone}>168</span></span>{label}</div>)}
+    {Object.entries({punctual:'Punktualnie lub do 1 min opóźnienia',yellow:'Od 1 do 5 min',orange:'Od 5 do 10 min',red:'Od 10 do 20 min',maroon:'Powyżej 20 min',early:'Przed czasem',unknown:'Brak danych o opóźnieniu',inactive:'Poza wybraną trasą lub bez dopasowania'}).map(([tone,label])=><div key={tone}><span className="veh"><span data-tone={tone}>168</span></span>{label}</div>)}
    </div></details>
    <details><summary>Prywatność wyszukiwania</summary><p>Wpisany adres wysyłamy do usługi Photon. Żeby wyznaczyć drogę, przekazujemy współrzędne początku i końca odcinka do routing.openstreetmap.de.</p></details>
    <button className="textbtn" onClick={()=>M('data')}>Sprawdź źródła danych</button>

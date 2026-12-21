@@ -44,8 +44,9 @@ async function init(){
   let db=await inflate(await r.blob())
   try{
    const stored=await cache(k)
-   if(stored?.date>=db.date&&(!db.extra||stored.extra))db=stored
-   db.checked=k==='rail'&&!stored?.extra?0:await cache(k+'_checked')||0
+   const compatible=(!db.extra||stored?.extra)&&(!db.routeColors||stored?.routeColors)
+   if(stored?.date>=db.date&&compatible)db=stored
+   db.checked=compatible?await cache(k+'_checked')||0:0
   }catch{}
   feeds[k]=db
  }))
@@ -197,6 +198,39 @@ async function plan({id,o,preview}){
   }))
   return part
  }
+ const activeRT=activeUpdates()
+ const means={}
+ for(const [key,h] of Object.entries(history)){
+   if(h.length>=3)means[key]=Math.round(h.reduce((n,a)=>n+a[1],0)/h.length)
+ }
+ o.means=means
+ const graph=net,current=()=>latest===id
+ const sent=new Set()
+ function publish(rows,active){
+   if(!current())return
+   let batch=[]
+   for(let r of rows){
+     if(sent.has(r.uid)||r.legs.some(l=>l.estimate))continue
+     if(o.mode==='move'&&o.openEnd){
+       const wait=Math.max(0,r.arr-r.dt-r.moving)
+       r={...r,requested:r.dt,total:r.arr-r.dt,wait,name:wait?Math.ceil(wait/60)+' min czekania':'Bez czekania'}
+     }
+     sent.add(r.uid)
+     batch.push(r)
+     if(sent.size===1||batch.length===3){
+       emit(sent.size===1?'first':'progress',{id,list:batch,active});batch=[]
+     }
+   }
+   if(batch.length)emit('progress',{id,list:batch,active})
+ }
+ const first=(r,active)=>publish([r],active)
+ // Don't make transit-only options wait for optional car/bicycle routing.
+ if(preview&&o.personal?.length){
+   await planWindow(o,query=>{
+     const initial=search(graph,{...query,onFirst:first,stream:true},activeRT)
+     publish(initial.list,initial.active)
+   },current)
+ }
  const ends=[o.from,...o.via.map(v=>v.point),o.to]
  o.roadParts=[]
  for(let i=1;i<ends.length;i++){
@@ -205,27 +239,10 @@ async function plan({id,o,preview}){
  }
  Object.assign(o,o.roadParts[0])
  if(id!==latest)return
- const activeRT=activeUpdates()
- const means={}
- for(const [key,h] of Object.entries(history)){
-   if(h.length>=3)means[key]=Math.round(h.reduce((n,a)=>n+a[1],0)/h.length)
- }
- o.means=means
- const graph=net,current=()=>latest===id
- let sent=false
- function first(r,active){
-   if(sent||!current())return
-   if(o.mode==='move'&&o.openEnd){
-     const wait=Math.max(0,r.arr-r.dt-r.moving)
-     r={...r,requested:r.dt,total:r.arr-r.dt,wait,name:wait?Math.ceil(wait/60)+' min czekania':'Bez czekania'}
-   }
-   emit('first',{id,list:[r],active})
-   sent=true
- }
  const result=await planWindow(o,query=>{
    const timetable={}
-   const find=q=>search(graph,{...q,timetable,onFirst:preview&&!sent?first:null},activeRT)
-   return streetPlan(query,find,geometry,current,n=>emit('streets',{id,n}),preview?first:null)
+   const find=q=>search(graph,{...q,timetable,stream:preview,onFirst:preview&&sent.size<4?first:null},activeRT)
+   return streetPlan(query,find,geometry,current,n=>emit('streets',{id,n}),preview?publish:null)
  },current)
  if(!result||id!==latest)return
  for(const r of result.list){
@@ -237,6 +254,18 @@ async function plan({id,o,preview}){
  emit('results',{id,...result,roadFailed})
 }
 onmessage=({data})=>{
+ if(data.type==='inspect'&&net){
+   const live=activeUpdates()
+   const runs=data.rides.map(q=>{
+     if(!q)return null
+     const course=fullCourse(net,q,live)
+     if(!course?.stops)return course
+     const stops=course.stops.filter(s=>s.sequence>=q.first&&s.sequence<=q.last)
+       .map(({sequence,planDep,arr,dep,arrLive,depLive,skip})=>({sequence,planDep,arr,dep,arrLive,depLive,skip}))
+     return {stops,secondsShown:course.secondsShown}
+   })
+   emit('inspection',{id:data.id,uid:data.uid,runs})
+ }
  if(data.type==='schedule'&&net){
    const {id,request:q}=data
    try{

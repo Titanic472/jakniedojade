@@ -32,11 +32,11 @@ const later=addPage(updated,run({...request,after:next,exclude:results.list.map(
 assert(later.list.length>results.list.length)
 assert.equal(new Set(later.list.map(r=>r.uid)).size,later.list.length)
 const overnight=await prior(request,-1500,[])
-assert(overnight.list.length&&overnight.list.every(r=>r.dt<0&&r.legs[0].serviceDate==='20261214'))
+assert(overnight.list.length&&overnight.list.every(r=>r.dt<0&&r.legs[0].serviceDate==='20261221'))
 const crossing=await planWindow({...request,before:120},q=>q,()=>true)
 assert.equal(crossing.start,-180)
 assert.equal(crossing.before,120)
-const transfer={...request,date:'20261216',from:stop('Reda'),to:stop('Gdańsk Port Lotniczy'),changes:5,off:[],walk:30}
+const transfer={...request,date:'20261223',from:stop('Reda'),to:stop('Gdańsk Port Lotniczy'),changes:5,off:[],walk:30}
 const seen=[]
 for(const before of [28800,28500,28200]){
  const page=await prior(transfer,before,seen)

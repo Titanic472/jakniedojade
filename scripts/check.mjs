@@ -4,7 +4,9 @@ import {strict as assert} from 'node:assert'
 import {gdynia,decode} from '../public/realtime.js'
 import {readFileSync} from 'node:fs'
 const run=(o,live)=>search(net,{...options,...o},live).list
-assert(net.sets.find(s=>s.src==='ZKM').rides.length>8000)
+const gdyniaFeed=net.sets.find(s=>s.src==='ZKM')
+assert.equal(gdyniaFeed.rides.length,7611)
+assert(gdyniaFeed.calendar.includes(options.date))
 const directions=[['Kolbudy, Szkoła','Gdańsk Główny'],['Wejherowo','Gdańsk Główny'],['Gdańsk Główny','Luzino'],['Reda','Gdynia Główna'],['Gdańsk Port Lotniczy','Żukowo'],['Gdynia Główna','Szemud 31'],['Kowale Osiedle Olimp 01','Gdańsk Główny'],['Rumia','Sopot'],['Kosakowo - Urząd Gminy 02','Gdynia Główna'],['Pruszcz Gdański','Gdańsk Główny'],['Bojano 18','Gdynia Główna'],['Wejherowo Dworzec PKP 02','Gościcino Okrężna 01']]
 for(const [a,b] of directions){
  const from=stop(a),to=stop(b)

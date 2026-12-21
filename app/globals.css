@@ -618,3 +618,36 @@ nav .data b{position:absolute;top:-9px;right:-12px;font-size:.68rem}
 .installSteps li::marker{font-weight:800;color:var(--violet)}
 .offlineNotice{display:flex;align-items:center;justify-content:center;gap:8px;font-size:.88rem;font-weight:650;padding:11px 16px;background:var(--soft);line-height:1.4}
 @media (display-mode:standalone),(display-mode:minimal-ui),(display-mode:window-controls-overlay){.sheetContent .installApp{display:none}}
+
+/* The endpoints of the gradient match the samples in Help. */
+:root:not([data-theme=dark]) :is(.mapbox,.toneKey) .veh [data-tone=punctual]{background:#aff1c8}
+@supports (color: color-mix(in srgb, white, black)){
+ :root .mapbox .veh [data-tone=yellow]{
+   background:color-mix(in srgb,#aff1c8,#ffe375 var(--blend));
+   border-color:color-mix(in srgb,#00845e,#94650a var(--blend));
+   color:color-mix(in srgb,#005939,#392900 var(--blend))}
+ :root[data-theme=dark] .mapbox .veh [data-tone=yellow]{
+   background:color-mix(in srgb,#143631,#ffe375 var(--blend));
+   border-color:color-mix(in srgb,#68daad,#94650a var(--blend));
+   color:var(--delay-ink,white)}
+ :root .mapbox .veh [data-tone=orange]{
+   background:color-mix(in srgb,#ffe375,#ffab55 var(--blend));
+   border-color:color-mix(in srgb,#94650a,#a34a08 var(--blend))}
+ :root .mapbox .veh [data-tone=red]{
+   background:color-mix(in srgb,#ffab55,#cb2435 var(--blend));
+   border-color:color-mix(in srgb,#a34a08,#881327 var(--blend));color:var(--delay-ink,white)}
+ :root .mapbox .veh [data-tone=maroon]{
+   background:color-mix(in srgb,#cb2435,#711f1c var(--blend));
+   border-color:color-mix(in srgb,#881327,#400f0c var(--blend))}
+}
+.choiceRow,.pickedRow{display:flex;align-items:center;gap:6px}
+.choiceRow{border-bottom:1px solid var(--line)}
+.choiceRow .boardChoice,.pickedRow .boardPicked{min-width:0;flex:1;border:0}
+.boardStar{flex:none;width:44px;height:44px;border-radius:12px;color:var(--dim)}
+.boardStar:hover{background:var(--soft)}
+.boardStar[aria-pressed=true]{color:#986204}
+:root[data-theme=dark] .boardStar[aria-pressed=true]{color:var(--main)}
+.later:not(.earlier) button:has(small){height:auto;min-height:54px;padding:8px 12px;flex-wrap:wrap}
+.later:not(.earlier) button small{color:inherit;white-space:nowrap}
+.gpsPoint{pointer-events:none}
+.gpsPoint span{display:block;width:100%;height:100%;box-sizing:border-box;border-radius:50%;background:#1671f5;border:3px solid white;box-shadow:0 1px 5px #00325c88,0 0 0 5px #1671f526}

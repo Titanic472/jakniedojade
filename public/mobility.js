@@ -32,18 +32,18 @@ export function changeTime(a,b,platform,other,o){
 
 // Resolve only footpaths used by actual itineraries. Replan with the road
 // lengths before returning: a longer footpath can invalidate a connection.
-export async function streetPlan(o,search,getPath,current=()=>true,progress=()=>{},preview){
+export async function streetPlan(o,search,getPath,current=()=>true,progress=()=>{},publish){
  const roads=o.roads||new Map(),attempted=new Set()
  const start=Date.now()
+ let lastScan=start
  let errors=0
  for(;;){
    if(!current())return
    const optimistic=errors===0&&Date.now()-start<25000&&(o.profile==='extreme'||o.openEnd&&o.mode==='move')
    const result=search({...o,roads,optimistic})
-   if(preview){
-     const verified=result.list.find(r=>!r.legs.some(l=>l.estimate))
-     if(verified){preview(verified,result.active);preview=null}
-   }
+   // Only publish confirmed walks. A speculative path can still break a transfer.
+   const verified=publish&&result.list.filter(r=>!r.legs.some(l=>l.estimate))
+   if(verified?.length)publish(verified,result.active)
    const missing=new Map()
    for(const r of result.list){
     for(const l of r.legs){
@@ -52,7 +52,7 @@ export async function streetPlan(o,search,getPath,current=()=>true,progress=()=>
      if(!attempted.has(key))missing.set(key,l)
     }
     // Resolve the first journey before waiting on unrelated walking legs.
-    if(preview&&missing.size)break
+    if(publish&&!verified.length&&missing.size)break
    }
    if(!missing.size)return result
    if(errors>=2||Date.now()-start>25000)return optimistic?search({...o,roads}):result
@@ -66,6 +66,11 @@ export async function streetPlan(o,search,getPath,current=()=>true,progress=()=>
      if(data){roads.set(key,data);changed=true;errors=0}
      else errors++
      if(errors>=2||Date.now()-start>25000)break
+     // A newly measured walk may unlock multiple journeys. Re-rank them
+     // while more paths are outstanding, but coalesce rapid cache hits.
+     if(publish&&changed&&Date.now()-lastScan>=650){
+       lastScan=Date.now();break
+     }
    }
    if(!changed)return optimistic?search({...o,roads}):result
  }

@@ -1,5 +1,5 @@
 import {network} from '../public/engine.js'
-const options={date:'20261215'}
+const options={date:'20261222'}
 export function toy(rows){
  const stops=['A','B','C','D','E'].map((n,i)=>[n,54.4+[0,.04,.08,.041,.12][i],18.6,n])
  const routes=rows.map(([line])=>['ZKM',line,'bus'])
