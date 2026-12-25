@@ -4,6 +4,7 @@ import {TrainFront,TramFront,Bus,Car,Footprints,Bike,MapPin,CalendarDays,Clock3,
 import {colors,lineText} from './Map'
 import {lineName} from '../public/vehicles.js'
 import {clean} from '../public/engine.js'
+import {conflict} from '../public/limits.js'
 import {pointKey,recentPoints} from './points'
 
 export const zone='Europe/Warsaw'
@@ -97,9 +98,65 @@ export function TimeSheet({o,close,apply,today,now}){
   {(move&&!draft.openEnd||fast&&draft.deadline)&&<label className="edit">Na miejscu do<input type="time" value={draft.end<0?'':at(draft.end)} onChange={e=>set(e.target.value?{end:sec(e.target.value)}:move?{openEnd:true}:{end:-1})}/>{draft.end<=draft.start&&<small>Przyjazd następnego dnia</small>}</label>}
  </Sheet>
 }
+const limitPairs=[
+ ['Przesiadki','minChanges','changes'],
+ ['Czas podróży (min)','minTime','maxTime'],
+ ['Dystans (km)','minKm','maxKm'],
+ ['Pieszo (min)','minWalk','walk'],
+ ['Jeden przejazd (min)','minRide','maxRide']
+]
+function Limits({d,set}){
+ const exact=d.minChanges||d.changes
+ function input(label,key,min){
+   const decimal=key.endsWith('Km'),empty=key==='changes'||key==='walk'?null:0
+   return <input type="number" aria-label={(min?'Minimum · ':'Maksimum · ')+label} min="0"
+     inputMode={decimal?'decimal':'numeric'} step={decimal?'any':'1'} placeholder={min?'0':'Bez limitu'}
+     value={d[key]===0&&empty===0?'':d[key]??''}
+     onChange={e=>{
+       const value=Math.max(0,+e.target.value)
+       set({[key]:e.target.value===''?empty:decimal?value:Math.floor(value)})
+     }}/>
+ }
+ return <>
+   <div className="limitGrid">
+     <b>Ograniczenia</b><span>Min.</span><span>Maks.</span>
+     {limitPairs.map(([label,lo,hi])=><React.Fragment key={lo}>
+       <span>{label}</span>{input(label,lo,true)}{input(label,hi,false)}
+       {lo==='minChanges'&&d.mode==='bad'&&exact>0&&d.minChanges!==d.changes&&
+         <button className="textbtn" onClick={()=>set({minChanges:exact,changes:exact})}>Ustaw dokładnie {count(exact)}</button>}
+     </React.Fragment>)}
+   </div>
+   <p className="note">Puste pole oznacza brak limitu. Jeden przejazd trwa od wejścia do wyjścia z tego samego kursu, razem z postojami. Czas pieszo sumujemy z całej trasy.</p>
+   <Numeric label="Maks. czekanie (min)" value={d.maxWait||null} set={v=>set({maxWait:v||0})}/>
+   <label className="toggle"><input type="checkbox" checked={d.noRepeat||d.profile==='unique'} disabled={d.profile==='unique'} onChange={()=>set({noRepeat:!d.noRepeat})}/>Nie powtarzaj odcinków</label>
+ </>
+}
+export function BadHelp(){
+ return <details className="badHelp"><summary>Jak wybieramy najgorszą trasę?</summary>
+  <p>Najpierw pilnujemy filtrów. Aby wymusić dokładnie 20 przesiadek, wpisz 20 w obu polach. Oznacza to 21 kursów. Dwa różne kursy tej samej linii też się liczą.</p>
+  <p>Więcej punktów oznacza gorszą trasę. Za minutę podróży dajemy 0,56 pkt, za minutę czekania dodatkowe 0,52 pkt. Każda przesiadka daje 10 pkt, każdy rodzaj transportu publicznego 6 pkt, a każdy przejechany odcinek między przystankami 0,38 pkt.</p>
+  <p>Za nadłożony kilometr doliczamy 1,3 pkt, a za każde 95 m oddalania się od celu jeszcze 1 pkt. Do punktacji liczymy odległości między przystankami i długości dojść. Filtr dystansu korzysta z długości widocznej w wynikach.</p>
+  <dl>
+   <dt>Dlaczego?</dt><dd>Dodaje 20% punktacji podstawowej. Liczy się cały zestaw niedogodności.</dd>
+   <dt>Dookoła świata</dt><dd>Za każdy nadłożony kilometr dostajesz dodatkowe 4 pkt, a za każde 60 m oddalania się od celu jeszcze 1 pkt.</dd>
+   <dt>Nie zdążysz</dt><dd>40 pkt za przesiadkę z zapasem poniżej 2 minut po dojściu i wymaganym buforze. Przy braku prognozy uwzględniamy też dostępne wcześniejsze opóźnienia.</dd>
+   <dt>Ostatni kurs</dt><dd>2 pkt za każdą minutę czekania. Może być środek dnia, byle ławka była wygodna.</dd>
+   <dt>Transportowy chaos</dt><dd>42 pkt za każdy rodzaj transportu publicznego, 14 pkt za każdego przewoźnika i 14 pkt za każdą różną linię u danego przewoźnika.</dd>
+  </dl>
+  <p>Przejazd preferowaną linią daje 3 pkt, łącznie do 6 pkt. Ocena do 100 na karcie to osobna skala humorystyczna.</p>
+  <p><b>Poziom absurdu</b> określa, jak długo warto kluczyć. Po przekroczeniu progu odejmujemy 3 pkt za każdą kolejną minutę. D to odległość od startu do celu w linii prostej w kilometrach.</p>
+  <ol>
+   <li>Lekko absurdalnie — większa z wartości 40 i 20 + 2 × D minut.</li>
+   <li>Mocno absurdalnie — większa z wartości 90 i 45 + 3 × D minut.</li>
+   <li>Komunikacyjna katastrofa — 200 minut.</li>
+   <li>Transportowy armagedon — 1440 minut.</li>
+  </ol>
+  <p>Wyższy poziom pozwala też sprawdzić dłuższe łańcuchy przesiadek. Wpisane w filtrach minimum obowiązuje na każdym poziomie.</p>
+ </details>
+}
 export function Filters({o,close,apply,defaults}){
  const [d,D]=useState(o),set=p=>D({...d,...p})
- const transfer=d.transfer||{}
+ const transfer=d.transfer||{},problem=conflict(d)
  const minutes=(k,label,placeholder)=><Numeric key={k} label={label} value={transfer[k]} placeholder={placeholder} set={v=>set({transfer:{...transfer,[k]:v}})}/>
  function boxes(dict,individual=false){
   return Object.entries(dict).map(([k,v])=>{
@@ -107,7 +164,7 @@ export function Filters({o,close,apply,defaults}){
    return <label className="toggle" key={k}><input type="checkbox" checked={individual?has:!has} onChange={()=>set({[prop]:has?d[prop].filter(x=>x!==k):[...d[prop],k]})}/>{v}</label>
   })
  }
- return <Sheet title="Ustawienia trasy" close={close} footer={<><button className="textbtn" onClick={()=>D({...o,...defaults})}><RotateCcw size={17}/>Resetuj</button><button className="primary" onClick={()=>apply(d)}>Zastosuj filtry</button></>}>
+ return <Sheet title="Ustawienia trasy" close={close} footer={<>{problem&&<div role="alert" className="limitProblem warn">{problem}</div>}<button className="textbtn" onClick={()=>D({...o,...defaults})}><RotateCcw size={17}/>Resetuj</button><button className="primary" disabled={!!problem} onClick={()=>apply(d)}>Zastosuj filtry</button></>}>
   <h3>Przewoźnicy i organizatorzy</h3><div className="checks">{boxes(operators)}</div>
   <h3>Linie</h3>
   <label className="edit">Preferowane linie<input placeholder="np. S1, 191, 6" value={d.prefer||''} onChange={e=>set({prefer:e.target.value})}/></label>
@@ -117,20 +174,13 @@ export function Filters({o,close,apply,defaults}){
   <h3>Transport indywidualny</h3><div className="checks">{boxes(Object.fromEntries(Object.entries(kinds).slice(6)),true)}</div>
   <h3>Tempo podróży</h3>
   {[['walkSpeed','Pieszo (km/h)',5],['bikeSpeed','Rower (km/h)',15]].map(([key,l,v])=><label className="choice" key={key}>{l}<input type="number" step="0.1" min="0.1" inputMode="decimal" value={d[key]??v} onChange={e=>set({[key]:e.target.value===''?'':Math.max(.1,+e.target.value)})} onBlur={()=>{if(!d[key])set({[key]:v})}}/></label>)}
-  <h3>Ograniczenia</h3>
-  <Numeric label="Maks. przesiadek" value={d.changes} set={changes=>set({changes})}/>
-  <Numeric label="Maks. czas podróży (min)" value={d.maxTime||null} set={maxTime=>set({maxTime})}/>
-  <Numeric label="Maks. czas pieszo (min)" value={d.walk} set={walk=>set({walk})}/>
-  <p className="note">Zostaw puste pole, jeśli nie chcesz limitu.</p>
+  <Limits d={d} set={set}/>
   <h3>Zapas na przesiadkę (min)</h3>
   {minutes('global','Wszędzie','Automatycznie')}
   {minutes('same','Ten sam przystanek lub peron',String(transfer.global??(d.profile==='extreme'||d.mode==='move'&&d.openEnd?0:1)))}
   {minutes('different','Różne przystanki',String(transfer.global??0))}
   {minutes('rail','Zmiana peronu lub brak numeru',String(transfer.global??2))}
   <p className="note">Zapas doliczamy do czasu przejścia. Puste pola dziedziczą ustawienie ogólne.</p>
-  <h3>Dodatkowe warunki</h3>
-  {[['minChanges','Min. przesiadek'],['minTime','Min. czas podróży (min)'],['maxWait','Maks. czekanie (min)'],['maxKm','Maks. dystans (km)']].map(([key,l])=><label className="choice" key={key}>{l}<input type="number" min="0" placeholder="Bez limitu" value={d[key]||''} onChange={e=>set({[key]:Math.max(0,Math.floor(+e.target.value))})}/></label>)}
-  <label className="toggle"><input type="checkbox" checked={d.noRepeat||d.profile==='unique'} disabled={d.profile==='unique'} onChange={()=>set({noRepeat:!d.noRepeat})}/>Nie powtarzaj odcinków</label>
  </Sheet>
 }
 export function Strategy({o,change}){

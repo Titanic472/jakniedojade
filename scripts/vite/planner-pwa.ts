@@ -6,7 +6,7 @@ import type {Plugin} from 'vite'
 const localAssets=[
  'app.webmanifest','favicon.svg','icons/apple-touch-icon.png','icons/app-192.png',
  'icons/app-512.png','icons/maskable-512.png','manrope.ttf','leaflet.css','leaflet.js',
- 'compiler.js','planner.js','engine.js','timetable.js','through.js','vehicles.js',
+ 'compiler.js','planner.js','engine.js','detours.js','limits.js','timetable.js','through.js','vehicles.js',
  'paging.js','realtime.js','mobility.js','data/coast.bin','data/rail.bin','data/PKS.bin',
  'data/ZTM.bin','data/ZKM.bin','data/MZK.bin'
 ]

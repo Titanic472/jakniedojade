@@ -18,7 +18,7 @@ assert.equal(fast.walk,0)
 
 const filters={...fast,deadline:true,end:0,prefer:'S1',avoid:'141',personal:['bike'],
   transfer:{same:0,global:3,different:1,rail:2},bikeSpeed:17.5,maxTime:null,
-  minTime:8,minChanges:1,maxKm:22,maxWait:15,noRepeat:false}
+  minTime:8,minChanges:1,minKm:4.7,minRide:2,maxRide:32,minWalk:3,walk:20,maxKm:22.3,maxWait:15,noRepeat:false}
 assert(remember({...filters,from:{name:'A'},to:{name:'B'},via:[{}],date:'20260101',start}))
 assert.deepEqual(stored(start+60),filters)
 const move={...stored(start,'move',filters),profile:'collect',openEnd:false,end:61200,walk:null,changes:7}

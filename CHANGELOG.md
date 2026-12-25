@@ -1,3 +1,10 @@
+# JAKNIE v14
+
+- W trybie Najgorzej silnik rezerwuje czas na wymagane przesiadki i dojazd do celu. Sprawdzono rzeczywiste kursy dla 20 i 30 przesiadek.
+- Dodano minimalny dystans, minimalny czas pieszo i granice czasu jednego przejazdu. Ustawienia są zapamiętywane osobno dla każdego trybu.
+- Filtry pokazują minima i maksima obok siebie. Można ustawić dokładną liczbę przesiadek. Sprzeczne limity mają własne komunikaty.
+- W Pomocy opisano zasady pięciu wariantów i czterech poziomów absurdu.
+
 # JAKNIE v13
 
 - Lista połączeń rośnie w miarę sprawdzania kolejnych tras. Przy pustej liście można szukać także późniejszych odjazdów.

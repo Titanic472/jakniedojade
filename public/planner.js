@@ -225,10 +225,16 @@ async function plan({id,o,preview}){
  }
  const first=(r,active)=>publish([r],active)
  // Don't make transit-only options wait for optional car/bicycle routing.
- if(preview&&o.personal?.length){
+ const longChain=o.mode==='bad'&&o.minChanges>=5
+ let direct
+ const sameStop=longChain&&o.walk!==0&&!o.minWalk&&!o.off.includes('walk')&&o.from.src!=='point'&&o.to.src!=='point'
+ if(preview&&o.personal?.length||sameStop){
    await planWindow(o,query=>{
-     const initial=search(graph,{...query,onFirst:first,stream:true},activeRT)
-     publish(initial.list,initial.active)
+     // A chain using only transfers at the very same stop needs no road
+     // lookups. Keep these verified choices available during street routing.
+     const initial=search(graph,{...query,walk:sameStop?0:query.walk,onFirst:preview?first:null,stream:preview},activeRT)
+     if(sameStop)direct=initial
+     if(preview)publish(initial.list,initial.active)
    },current)
  }
  const ends=[o.from,...o.via.map(v=>v.point),o.to]
@@ -245,6 +251,17 @@ async function plan({id,o,preview}){
    return streetPlan(query,find,geometry,current,n=>emit('streets',{id,n}),preview?publish:null)
  },current)
  if(!result||id!==latest)return
+ if(direct?.list.length){
+   const seen=new Set(result.list.map(r=>r.uid))
+   const extra=direct.list.filter(r=>!seen.has(r.uid))
+   if(extra.length){
+     result.list.push(...extra)
+     result.list.sort(o.before!=null?(a,b)=>a.dt-b.dt:(a,b)=>b.utility-a.utility)
+     if(result.next==null)result.next=direct.next
+     const top=result.list[0]
+     for(const r of result.list)r.recommended=o.after==null&&o.before==null&&r===top
+   }
+ }
  for(const r of result.list){
    for(const leg of r.legs.filter(l=>l.op)){
      const h=history[(leg.from.src)+leg.trip]

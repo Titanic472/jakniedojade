@@ -36,6 +36,46 @@ Moduł public/timetable.js buduje indeksy w Web Workerze. Do otwarcia kursu słu
 - public/realtime.js odrzuca zbyt stare wiadomości. Źródła ZTM i kolejowe są dekodowane z protobuf. Gdynia udostępnia JSON z innymi identyfikatorami, dlatego dopasowanie opiera się na linii, dacie, początku kursu i wspólnym przystanku. Aplikacja odrzuca niejednoznaczne wpisy. Aktualizacje GTFS-RT bez dopasowania nie są prezentowane jako pomiar.
 - Mapa poglądowa pochodzi z OpenFreeMap na bazie danych © OpenStreetMap contributors (ODbL) i OpenMapTiles. Skrypt scripts/geography.py wymaga biblioteki mapbox-vector-tile i katalogu z plikami X-Y.pbf na poziomie z12. Dane ZTM Gdańsk i ZKM Gdynia na CC BY. Kolej z PKP PLK w przetworzeniu Mikołaja Kuranowskiego, MZK Wejherowo z mkuran.pl. Linki do operatorów i daty pobrania są dostępne w oknie Rozkłady.
 
+## Filtry i duża liczba przesiadek
+
+Minimum i maksimum są niezależne. Dla dokładnie 20 przesiadek ustaw oba pola na 20. Można to zrobić jednym przyciskiem po wpisaniu liczby. Każda zmiana kursu wymaga możliwości wejścia, wyjścia i dotarcia do kolejnego pojazdu. Zmiana na inny kurs tej samej linii liczy się jako przesiadka. Przejazd tym samym kursem przez punkt pośredni nie zwiększa licznika.
+
+Dystans w km obejmuje wszystkie odcinki trasy. Można używać ułamków kilometra. Czas pieszo sumuje dojście, przejścia i dojście do celu. Jeden przejazd oznacza jeden kurs rozkładowy od odjazdu na przystanku wejścia do przyjazdu na przystanek wyjścia wraz z postojami. Limity czasu pojedynczego przejazdu dotyczą każdego takiego kursu. Dodatnie minimum wymaga skorzystania z komunikacji. Wszystkie czasy podaje się w minutach. Silnik sprawdza je w sekundach, przed zaokrągleniem na karcie. Opcjonalne limity działają też w innych trybach. Przy śledzeniu pozostałego fragmentu trasy pomijane są minima dotyczące całej podróży.
+
+Przy minimum od 5 przesiadek w trybie Najgorzej, przy jawnym maksimum od 10 lub w armagedonie bez maksimum silnik zachowuje jednocześnie warianty z wczesnym przyjazdem, warianty z dobrym dojazdem do celu i objazdy. Do oszacowania czasu na ostatnie przejazdy używa wzorców tras przeglądanych od celu. Rozkład, dostępność przystanków, ograniczenia i dane na żywo sprawdza w przód. Przy wymaganym minimum nie kończy przed zebraniem odpowiedniej liczby kursów, o ile istnieją dalsze stany do rozwinięcia. Podczas wyszukiwania przez punkty pośrednie sprawdza też proporcjonalny podział przesiadek pomiędzy etapy.
+
+Próba regresyjna w dołączonym rozkładzie — 28.12.2026, 08:00, Wejherowo → Gdańsk Główny, Dlaczego?, poziom 4, minimum i maksimum 20 przesiadek, czas do 360 minut, 0 minut pieszo, zakaz powtarzania odcinków. Test `node scripts/absurd.mjs` porównuje każdy przejazd z pełnym kursem i sprawdza również 30 przesiadek, punkt pośredni oraz nowe filtry. `node scripts/stream.mjs` weryfikuje strumieniowanie i ponowne przeliczenie.
+
+## Jak punktujemy Najgorzej
+
+Podstawę B stanowi suma poniższych składników.
+
+| Składnik | Punkty |
+| --- | ---: |
+| Minuta całej podróży, wraz z oczekiwaniem | 0,56 |
+| Minuta poza ruchem, w tym oczekiwanie przed pierwszym odjazdem | 0,52 |
+| Kilometr ponad dystans w linii prostej | 1,3 |
+| Przesiadka | 10 |
+| Każde 95 m oddalenia się od celu | 1 |
+| Każdy odrębny rodzaj komunikacji publicznej | 6 |
+| Przejechany odcinek między kolejnymi przystankami | 0,38 |
+
+Do punktacji służą odległości między przystankami i długości odcinków drogowych. Filtr dystansu sprawdza długość wynikową, uwzględniając geometrię linii, jeśli jest dostępna. Oddalanie liczy wyłącznie dodatnie zmiany odległości od celu podczas kolejnych przejazdów. Czekanie obejmuje też zadany pobyt poza pojazdem. Przy wczytywaniu wcześniejszych połączeń początek liczymy od wyjścia.
+
+| Wariant | Premia dodawana do B |
+| --- | --- |
+| Dlaczego? | 0,2 × B |
+| Dookoła świata | 4 pkt za nadłożony km i 1 pkt za każde 60 m oddalania się od celu |
+| Nie zdążysz | 40 pkt za przesiadkę z efektywnym zapasem poniżej 120 sekund |
+| Ostatni kurs | 2 pkt za minutę poza ruchem, niezależnie od pory dnia |
+| Transportowy chaos | 42 pkt za każdy rodzaj komunikacji, 14 pkt za każdego przewoźnika i 14 pkt za każdą różną parę przewoźnika i linii |
+
+Zapas na przesiadkę pozostaje po odjęciu czasu przejścia i wymaganego bufora. Do oceny ryzyka przy braku aktualizacji można dodatkowo odjąć historyczne opóźnienie poprzedniego kursu, maksymalnie 20 minut. Taka korekta wpływa na premię, ale nie pozwala ominąć warunków przesiadki.
+
+Przy D równym odległości start–cel w linii prostej w kilometrach progi czasu wynoszą kolejno max(40, 20 + 2D), max(90, 45 + 3D), 200 i 1440 minut. Za każdą minutę ponad próg odejmujemy 3 pkt. Preferowane linie dają dodatkowo 3 pkt za przejazd, do 6 pkt. Poziom wpływa też na sposób przeszukiwania sieci. W zwykłym wyszukiwaniu po zebraniu co najmniej trzech propozycji pierwsze trzy poziomy mogą zakończyć szukanie po 3, 5 i 8 przejazdach, przy zachowaniu wymaganej liczby przesiadek. Długie łańcuchy korzystają z odrębnej metody opisanej wyżej.
+
+Porządek wynika z punktacji w obrębie partii. Prezentowana ocena absurdu od 1 do 100 jest niezależnym skrótem. Do 12 dodajemy czas całkowity w sekundach podzielony przez 360, 6 za przesiadkę, czas oczekiwania w sekundach podzielony przez 270, oddalanie w metrach podzielone przez 470 i 0,45 za każdy nadłożony kilometr. Zaokrąglamy wynik i ograniczamy do skali.
+
 ## Zasady wyszukiwania
 
 Graf czasowy jest indeksowany wg odjazdu dla aktywnych dni. Każda runda rozszerza warianty o kolejny pojazd. Osobne funkcje oceniają przyjazd z ryzykiem, absurd i czas w ruchu. Przeszukiwanie wiązkowe zachowuje zróżnicowanie przestrzenne. Nie gwarantuje optimum globalnego. Domyślnie okno wyszukiwania wynosi dobę. Dłuższy podany limit rozszerza okno w granicach rozkładów i może znacznie zwiększyć zużycie pamięci przeglądarki. Unikanie powtórzeń wykorzystuje pary sąsiednich miejsc, na głównej linii kolejowej także odcinki pomijane przez pociągi szybsze.

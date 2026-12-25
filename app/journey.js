@@ -149,5 +149,5 @@ export function remainingPlan(o,route,now,state){
    start=Math.max(start,state.ride.arr+(next?.buffer??0))
  }
  const profile=o.mode==='fast'?o.profile:'balanced'
- return {...o,from,start,via,mode:'fast',profile,minTime:0,minChanges:0}
+ return {...o,from,start,via,mode:'fast',profile,minTime:0,minChanges:0,minWalk:0,minKm:0}
 }

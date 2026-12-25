@@ -651,3 +651,16 @@ nav .data b{position:absolute;top:-9px;right:-12px;font-size:.68rem}
 .later:not(.earlier) button small{color:inherit;white-space:nowrap}
 .gpsPoint{pointer-events:none}
 .gpsPoint span{display:block;width:100%;height:100%;box-sizing:border-box;border-radius:50%;background:#1671f5;border:3px solid white;box-shadow:0 1px 5px #00325c88,0 0 0 5px #1671f526}
+.limitGrid{display:grid;grid-template-columns:1.55fr 1fr 1fr;gap:8px;align-items:center;font-size:.92rem;margin:20px 0 8px;padding-top:18px;border-top:1px solid var(--line)}
+.limitGrid>span:nth-child(-n+3){text-align:center;font-weight:700}
+.limitGrid input{width:100%;min-width:0;height:44px;text-align:center;padding:6px 2px;font-size:1rem}
+.limitGrid input::placeholder{font-size:.875rem}
+.limitGrid .textbtn{grid-column:1/-1;justify-self:end;padding:4px 0}
+footer:has(.limitProblem){flex-wrap:wrap}
+footer .primary:disabled{cursor:not-allowed}
+.badHelp ol{padding-left:22px}
+.limitProblem{font-size:.9rem;flex:0 0 100%;line-height:1.4}
+footer:has(.limitProblem) .primary{flex:1}
+.badHelp{line-height:1.5;margin:12px 0}
+.badHelp dt{font-weight:780}
+.badHelp dd{margin:2px 0 14px}

@@ -9,8 +9,9 @@ import {useSchedule,Board,Course} from './schedules'
 import {pointKey} from './points'
 import {makePage,addPage,addEarlier,updatePage,streamPage,nextStart} from './results'
 import {earlierStep} from '../public/paging.js'
+import {conflict} from '../public/limits.js'
 import {plusDay} from '../public/engine.js'
-import {zone,ft,at,sec,day,iso,dur,km,count,modes,titles,labels,hints,levels,operators,kinds,SymbolMode,Field,ModeSelect,Sheet,TimeSheet,Filters,Strategy,Result,Itinerary} from './ui'
+import {zone,ft,at,sec,day,iso,dur,km,count,modes,titles,labels,hints,levels,operators,kinds,SymbolMode,Field,ModeSelect,Sheet,TimeSheet,Filters,Strategy,Result,Itinerary,BadHelp} from './ui'
 import {defaults,stored,remember,read,save} from './preferences'
 const noVia=[]
 const viaKey=k=>k?.startsWith('via')
@@ -167,7 +168,8 @@ export default function App(){
      if(path.some((p,i)=>i&&pointKey(p)===pointKey(path[i-1]))){note('Dwa kolejne miejsca są takie same. Sprawdź punkty pośrednie.');return}
    }
    if(!form.via?.length&&form.from.src===form.to.src&&form.from.key===form.to.key&&form.mode==='fast'){note('Jesteś już na miejscu. Wybierz inny cel.');return}
-   if(form.changes!=null&&form.minChanges>form.changes||form.maxTime&&form.minTime>form.maxTime){note('Sprawdź minimalne i maksymalne wartości w filtrach.');return}
+   const issue=conflict(form)
+   if(issue){note(issue);return}
    if(!worker.current||!loaded.current){note('Jeszcze moment, wczytuję rozkłady.');return}
    const normalized=prepare(form)
    const old=current.current
@@ -412,7 +414,7 @@ export default function App(){
  }
  const close=()=>M('')
  const isMove=o.mode==='move',isFast=o.mode==='fast'
- const countOff=o.off.length+o.personal.length+Number(!!o.avoid)+Number(!!o.prefer)
+ const countOff=o.off.length+o.personal.length+Number(!!o.avoid)+Number(!!o.prefer)+[o.minKm,o.minWalk,o.minRide,o.maxRide,o.minChanges,o.minTime,o.maxKm,o.maxWait].filter(Boolean).length
  const via=o.via||noVia
  function viaMove(i,delta){
     const changed=via.slice(),item=changed.splice(i,1)[0]
@@ -492,7 +494,9 @@ export default function App(){
         canGoLater?<button disabled={!!loadingMore} onClick={()=>more('later')}>{loadingMore==='later'?<LoaderCircle className="spin" size={19}/>:<ArrowDown size={18}/>}{loadingMore==='later'?'Szukam późniejszych odjazdów…':'Pokaż późniejsze połączenia'}{res.next==null&&!loadingMore&&<small>od {laterStart>=86400?day(plusDay(o.date,Math.floor(laterStart/86400))).slice(0,5)+' · ':''}{at(laterStart)}</small>}</button>:
         <span>To już wszystkie znalezione trasy w tym przedziale.</span>}
       </div>
-      {!r&&!loadingMore&&<div className="empty"><Route size={36}/><b>{o.mode==='bad'?'Nawet naokoło się nie da.':o.mode==='move'?'W tym oknie czasowym jest za ciasno.':'Nie znaleźliśmy pasującego kursu.'}</b><p>Spróbuj zmienić czas podróży lub wybrać więcej przewoźników.</p><button onClick={()=>M('filters')}>Zmień filtry</button></div>}
+      {!r&&!loadingMore&&<div className="empty"><Route size={36}/><b>{o.mode==='bad'?'Nie znalazłem trasy z tymi filtrami.':o.mode==='move'?'W tym oknie czasowym jest za ciasno.':'Nie znaleźliśmy pasującego kursu.'}</b><p>{o.mode==='bad'&&o.minChanges>=5?'Przy tym minimum liczba kursów musi wynosić co najmniej '+(o.minChanges+1)+'. Spróbuj wydłużyć czas podróży.':'Spróbuj zmienić czas podróży lub wybrać więcej przewoźników.'}</p>
+       {o.mode==='bad'&&o.minChanges>=5&&o.maxTime>0&&o.maxTime<360&&<button onClick={()=>configure({maxTime:360},true)}>Zwiększ limit do 360 min i szukaj</button>}
+       <button onClick={()=>M('filters')}>Zmień filtry</button></div>}
       <button className="sourceFoot" onClick={()=>M('data')}><Info size={16}/>Dane, aktualność i ograniczenia</button>
      </div>}
     </>}
@@ -520,6 +524,7 @@ export default function App(){
    <p className="note">Zapis tylko w tej przeglądarce. Po wybraniu trasy z przeszłości sprawdzimy te same godziny na dzisiaj.</p>
   </Sheet>}
   {modal==='help'&&<Sheet title="Podróżuj, jak Ci się nie śniło." close={close}>{modes.map((k,i)=><div key={k} className="tip"><SymbolMode i={i}/><div><b>{titles[i]}</b><p>{hints[i]}</p></div></div>)}
+   <BadHelp/>
    <h3>Planowanie w Trójmieście i okolicach</h3><p>Wpisz nazwę przystanku lub adres albo wybierz punkt na mapie. W filtrach wyłączysz przewoźników i ustawisz limity. Dotknij trasy, żeby zobaczyć mapę i szczegóły. Przyciskiem nad listą sprawdzisz poprzednie 5 minut, a pod listą znajdziesz późniejsze odjazdy.</p><p>Ekstremalnie szybki wariant dopuszcza przesiadkę bez zapasu na tym samym przystanku lub peronie. Przy zmianie peronu domyślnie liczymy 2 minuty. Na innym przystanku uwzględniamy dystans i Twoje tempo. Sprawdź ryzyko przed wyjściem.</p>
    <h3>Cały kurs i odjazdy</h3>
    <p>Dotknij numeru linii w szczegółach podróży albo pojazdu na mapie. W rozkładach jazdy możesz też sprawdzić odjazdy z przystanku lub wyszukać pociąg po numerze i nazwie. Gwiazdka przypina linię lub przystanek na górze listy na tym urządzeniu.</p>
