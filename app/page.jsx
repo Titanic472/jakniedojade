@@ -64,7 +64,7 @@ export default function App(){
  current.current={o,res,idx,track,scope,details,schedule:schedule.view}
  const date=clock(),r=res?.list[idx],fav=favs.some(f=>identity(f)===identity(o))
  const earlierEnd=res?.earlierCursor??o.start
- const laterStart=res?nextStart(res,o.start):null
+ const laterStart=res?nextStart(res,o.start,o.mode):null
  const canGoLater=laterStart!=null&&(o.mode!=='move'||o.openEnd||laterStart<prepare(o).end)
  const range=end=>{
    const begin=end-earlierStep
@@ -176,9 +176,10 @@ export default function App(){
    const sameStart=pointKey(form.from)===pointKey(old.o.from)
    const selected=page||(!monitor&&quiet&&sameStart?old.res?.list[old.idx]:null)
    const before=append==='earlier'?(old.res.earlierCursor??form.start):append?null:selected?.before??null
-   const forward=append&&append!=='earlier'?nextStart(old.res,form.start):null
+   const forward=append&&append!=='earlier'?nextStart(old.res,form.start,form.mode):null
    const after=forward!=null?forward-1:append?null:selected?.after??null
    if(forward!=null&&old.res.next==null)normalized.start=forward
+   else if(!append&&after!=null&&form.mode==='bad'&&selected?.requested!=null)normalized.start=selected.requested
    else if(after!=null&&old.res?.laterCursor!=null)normalized.start=old.res.laterCursor
    if(quiet&&pagePending.current&&!append)return
    if(after!=null)normalized.after=after
@@ -202,7 +203,7 @@ export default function App(){
    const earlier=direction==='earlier'
    if(!latest.res||latest.res.partial||latest.details&&direction!=='background')return
    if(pagePending.current&&!(earlier&&pagePending.current==='background'&&!qref.current?.incoming?.length))return
-   if(!earlier&&nextStart(latest.res,latest.o.start)==null)return
+   if(!earlier&&nextStart(latest.res,latest.o.start,latest.o.mode)==null)return
    pagePending.current=direction;LoadingMore(direction)
    submit(latest.o,false,true,false,direction)
  }
@@ -255,7 +256,7 @@ export default function App(){
        const key=r.after+'|'+r.before
        if(seen.has(key))continue
        seen.add(key)
-       refreshPages.current.push({after:r.after,before:r.before})
+       refreshPages.current.push({after:r.after,before:r.before,requested:r.requested})
      }
      if(refreshPages.current.length)submit(o,false,true,false,false,refreshPages.current.shift())
      return

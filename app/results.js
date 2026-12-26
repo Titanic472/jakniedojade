@@ -27,7 +27,10 @@ export function updatePage(previous,response,after,before=null){
  const same=r=>r.after===after&&r.before===before
  if(!previous.list.some(same))return fresh
  const rest=previous.list.filter(r=>!same(r))
- if(!rest.length&&before==null)return {...fresh,earlierCursor:previous.earlierCursor,emptyEarlier:previous.emptyEarlier}
+ // A newer manual search can have no cards. Refreshing an older card must
+ // not reopen its exhausted window or lose the newer search position.
+ if(previous.laterCursor!=null&&(after==null||after+1<previous.laterCursor))fresh.next=previous.next
+ if(!rest.length&&before==null)return {...fresh,laterCursor:previous.laterCursor,earlierCursor:previous.earlierCursor,emptyEarlier:previous.emptyEarlier}
  const ids=new Set(rest.map(r=>r.uid))
  const early=rest.filter(r=>r.before!=null)
  const main=rest.filter(r=>r.before==null)
@@ -58,10 +61,13 @@ export function streamPage(job,message){
  return {...base,list:before!=null?[...incoming,...base.list]:[...base.list,...incoming]}
 }
 
-// A failed search has no last departure to use as a cursor. Slide the
-// requested start by one interval, retaining the original time axis at midnight.
-export function nextStart(result,start){
+// Only an explicit click opens another window once the worker runs out of pages.
+export function nextStart(result,start,mode){
  if(result.next!=null)return result.next+1
- if(result.list.some(r=>r.before==null))return null
- return (result.laterCursor??start)+earlierStep
+ const cursor=result.laterCursor??start
+ // Najgorzej ranks by score, so the latest departure can be anywhere in the list.
+ const last=result.list.reduce((t,r)=>r.before==null?Math.max(t,r.dt):t,-Infinity)
+ if(last!==-Infinity&&mode!=='bad')return null
+ // Advance through empty windows on the original clock, including after midnight.
+ return last>=cursor?last+1:cursor+earlierStep
 }

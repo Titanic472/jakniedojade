@@ -1,3 +1,7 @@
+# JAKNIE v15
+
+- W trybie Najgorzej przycisk „Pokaż późniejsze połączenia” pozwala szukać dalej po ostatnim znalezionym odjeździe. Dotychczasowe trasy i filtry pozostają na miejscu.
+
 # JAKNIE v14
 
 - W trybie Najgorzej silnik rezerwuje czas na wymagane przesiadki i dojazd do celu. Sprawdzono rzeczywiste kursy dla 20 i 30 przesiadek.

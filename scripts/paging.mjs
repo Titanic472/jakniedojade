@@ -2,7 +2,7 @@ import {strict as assert} from 'node:assert'
 import {net,options,stop} from './probe.mjs'
 import {search} from '../public/engine.js'
 import {planWindow,earlierStep} from '../public/paging.js'
-import {addEarlier,addPage,makePage,updatePage} from '../app/results.js'
+import {addEarlier,addPage,makePage,nextStart,updatePage} from '../app/results.js'
 const request={...options,mode:'fast',profile:'extreme',walk:0,changes:0,from:stop('Wejherowo'),to:stop('Gdańsk Główny'),off:['PR','IC'],maxTime:0}
 const run=o=>search(net,o)
 const prior=(o,before,list)=>planWindow({...o,before,exclude:list.map(r=>r.uid)},run,()=>true)
@@ -50,3 +50,29 @@ for(const mode of ['bad','move']){
  assert(page.list.length&&page.list.every(r=>r.dt<28800&&(mode==='bad'?r.total<=7200:r.arr<=options.end)))
 }
 console.log('PASS contiguous 5-minute intervals, empty intervals, transfer-only Reda–Airport 07:55, refresh, midnight and all three modes')
+
+// Wejherowo → Gdańsk Główny: the 08:34 train does not fit the original
+// 90-minute window. The 08:30 departure ranks ahead of the 08:02 one.
+const bad={...request,mode:'bad',profile:'why',maxTime:90}
+const ranked=makePage(run(bad))
+const exhausted=addPage(ranked,run({...bad,after:ranked.next,exclude:ranked.list.map(r=>r.uid)}))
+assert.equal(exhausted.next,null)
+assert.deepEqual(exhausted.list.map(r=>r.dt),[30600,28920])
+for(const mode of ['fast','move'])assert.equal(nextStart(exhausted,bad.start,mode),null)
+const start=nextStart(exhausted,bad.start,'bad')
+assert.equal(start,30601)
+const extra=run({...bad,start,after:start-1,exclude:exhausted.list.map(r=>r.uid)})
+const extended=addPage(exhausted,extra,start-1)
+assert.deepEqual(extended.list.map(r=>r.dt),[30600,28920,30840])
+assert(extended.list.every(r=>r.total<=bad.maxTime*60))
+assert.equal(nextStart(extended,bad.start,'bad'),extended.next+1)
+
+const midnight=makePage({list:[{uid:'last',dt:86399}],next:null})
+const empty=addPage(midnight,{list:[],next:null},nextStart(midnight,86200,'bad')-1)
+assert.equal(empty.laterCursor,86400)
+const refreshed=updatePage(empty,{list:midnight.list,next:86399},null)
+assert.equal(nextStart(refreshed,86200,'bad'),86700)
+const again=addPage(refreshed,{list:[],next:null},86699)
+assert.equal(nextStart(again,86200,'bad'),87000)
+assert.deepEqual(again.list,midnight.list)
+console.log('PASS Najgorzej extends a ranked list, keeps limits and advances across empty windows and live refresh')
